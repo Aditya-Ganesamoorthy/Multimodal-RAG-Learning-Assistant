@@ -5,18 +5,33 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus } from "./api.schemas";
+import type {
+  ChatRequest,
+  ChatResponse,
+  HealthStatus,
+  LearningAnalytics,
+  Lesson,
+  LessonSummary,
+  ProcessLessonRequest,
+  Quiz,
+  QuizRequest,
+  QuizResult,
+  QuizSubmitRequest,
+} from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
-import type { ErrorType } from "../custom-fetch";
+import type { ErrorType, BodyType } from "../custom-fetch";
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -92,6 +107,602 @@ export function useHealthCheck<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getHealthCheckQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Process a YouTube learning video
+ */
+export const getProcessLessonUrl = () => {
+  return `/api/lessons/process`;
+};
+
+export const processLesson = async (
+  processLessonRequest: ProcessLessonRequest,
+  options?: RequestInit,
+): Promise<Lesson> => {
+  return customFetch<Lesson>(getProcessLessonUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(processLessonRequest),
+  });
+};
+
+export const getProcessLessonMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof processLesson>>,
+    TError,
+    { data: BodyType<ProcessLessonRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof processLesson>>,
+  TError,
+  { data: BodyType<ProcessLessonRequest> },
+  TContext
+> => {
+  const mutationKey = ["processLesson"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof processLesson>>,
+    { data: BodyType<ProcessLessonRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return processLesson(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProcessLessonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof processLesson>>
+>;
+export type ProcessLessonMutationBody = BodyType<ProcessLessonRequest>;
+export type ProcessLessonMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Process a YouTube learning video
+ */
+export const useProcessLesson = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof processLesson>>,
+    TError,
+    { data: BodyType<ProcessLessonRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof processLesson>>,
+  TError,
+  { data: BodyType<ProcessLessonRequest> },
+  TContext
+> => {
+  return useMutation(getProcessLessonMutationOptions(options));
+};
+
+/**
+ * @summary List cached lessons
+ */
+export const getListLessonsUrl = () => {
+  return `/api/lessons`;
+};
+
+export const listLessons = async (
+  options?: RequestInit,
+): Promise<LessonSummary[]> => {
+  return customFetch<LessonSummary[]>(getListLessonsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListLessonsQueryKey = () => {
+  return [`/api/lessons`] as const;
+};
+
+export const getListLessonsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listLessons>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listLessons>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListLessonsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listLessons>>> = ({
+    signal,
+  }) => listLessons({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listLessons>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListLessonsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listLessons>>
+>;
+export type ListLessonsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List cached lessons
+ */
+
+export function useListLessons<
+  TData = Awaited<ReturnType<typeof listLessons>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listLessons>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListLessonsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get a processed lesson
+ */
+export const getGetLessonUrl = (lessonId: string) => {
+  return `/api/lessons/${lessonId}`;
+};
+
+export const getLesson = async (
+  lessonId: string,
+  options?: RequestInit,
+): Promise<Lesson> => {
+  return customFetch<Lesson>(getGetLessonUrl(lessonId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLessonQueryKey = (lessonId: string) => {
+  return [`/api/lessons/${lessonId}`] as const;
+};
+
+export const getGetLessonQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLesson>>,
+  TError = ErrorType<unknown>,
+>(
+  lessonId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLesson>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetLessonQueryKey(lessonId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLesson>>> = ({
+    signal,
+  }) => getLesson(lessonId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!lessonId,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getLesson>>, TError, TData> & {
+    queryKey: QueryKey;
+  };
+};
+
+export type GetLessonQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLesson>>
+>;
+export type GetLessonQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get a processed lesson
+ */
+
+export function useGetLesson<
+  TData = Awaited<ReturnType<typeof getLesson>>,
+  TError = ErrorType<unknown>,
+>(
+  lessonId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLesson>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLessonQueryOptions(lessonId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Ask a RAG question about the video
+ */
+export const getChatWithLessonUrl = (lessonId: string) => {
+  return `/api/lessons/${lessonId}/chat`;
+};
+
+export const chatWithLesson = async (
+  lessonId: string,
+  chatRequest: ChatRequest,
+  options?: RequestInit,
+): Promise<ChatResponse> => {
+  return customFetch<ChatResponse>(getChatWithLessonUrl(lessonId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(chatRequest),
+  });
+};
+
+export const getChatWithLessonMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof chatWithLesson>>,
+    TError,
+    { lessonId: string; data: BodyType<ChatRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof chatWithLesson>>,
+  TError,
+  { lessonId: string; data: BodyType<ChatRequest> },
+  TContext
+> => {
+  const mutationKey = ["chatWithLesson"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof chatWithLesson>>,
+    { lessonId: string; data: BodyType<ChatRequest> }
+  > = (props) => {
+    const { lessonId, data } = props ?? {};
+
+    return chatWithLesson(lessonId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChatWithLessonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof chatWithLesson>>
+>;
+export type ChatWithLessonMutationBody = BodyType<ChatRequest>;
+export type ChatWithLessonMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Ask a RAG question about the video
+ */
+export const useChatWithLesson = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof chatWithLesson>>,
+    TError,
+    { lessonId: string; data: BodyType<ChatRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof chatWithLesson>>,
+  TError,
+  { lessonId: string; data: BodyType<ChatRequest> },
+  TContext
+> => {
+  return useMutation(getChatWithLessonMutationOptions(options));
+};
+
+/**
+ * @summary Generate an adaptive quiz
+ */
+export const getGenerateQuizUrl = (lessonId: string) => {
+  return `/api/lessons/${lessonId}/quiz`;
+};
+
+export const generateQuiz = async (
+  lessonId: string,
+  quizRequest: QuizRequest,
+  options?: RequestInit,
+): Promise<Quiz> => {
+  return customFetch<Quiz>(getGenerateQuizUrl(lessonId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(quizRequest),
+  });
+};
+
+export const getGenerateQuizMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateQuiz>>,
+    TError,
+    { lessonId: string; data: BodyType<QuizRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof generateQuiz>>,
+  TError,
+  { lessonId: string; data: BodyType<QuizRequest> },
+  TContext
+> => {
+  const mutationKey = ["generateQuiz"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof generateQuiz>>,
+    { lessonId: string; data: BodyType<QuizRequest> }
+  > = (props) => {
+    const { lessonId, data } = props ?? {};
+
+    return generateQuiz(lessonId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GenerateQuizMutationResult = NonNullable<
+  Awaited<ReturnType<typeof generateQuiz>>
+>;
+export type GenerateQuizMutationBody = BodyType<QuizRequest>;
+export type GenerateQuizMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Generate an adaptive quiz
+ */
+export const useGenerateQuiz = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateQuiz>>,
+    TError,
+    { lessonId: string; data: BodyType<QuizRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof generateQuiz>>,
+  TError,
+  { lessonId: string; data: BodyType<QuizRequest> },
+  TContext
+> => {
+  return useMutation(getGenerateQuizMutationOptions(options));
+};
+
+/**
+ * @summary Evaluate quiz attempt and detect weak concepts
+ */
+export const getSubmitQuizUrl = (lessonId: string) => {
+  return `/api/lessons/${lessonId}/quiz/submit`;
+};
+
+export const submitQuiz = async (
+  lessonId: string,
+  quizSubmitRequest: QuizSubmitRequest,
+  options?: RequestInit,
+): Promise<QuizResult> => {
+  return customFetch<QuizResult>(getSubmitQuizUrl(lessonId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(quizSubmitRequest),
+  });
+};
+
+export const getSubmitQuizMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitQuiz>>,
+    TError,
+    { lessonId: string; data: BodyType<QuizSubmitRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof submitQuiz>>,
+  TError,
+  { lessonId: string; data: BodyType<QuizSubmitRequest> },
+  TContext
+> => {
+  const mutationKey = ["submitQuiz"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof submitQuiz>>,
+    { lessonId: string; data: BodyType<QuizSubmitRequest> }
+  > = (props) => {
+    const { lessonId, data } = props ?? {};
+
+    return submitQuiz(lessonId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SubmitQuizMutationResult = NonNullable<
+  Awaited<ReturnType<typeof submitQuiz>>
+>;
+export type SubmitQuizMutationBody = BodyType<QuizSubmitRequest>;
+export type SubmitQuizMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Evaluate quiz attempt and detect weak concepts
+ */
+export const useSubmitQuiz = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitQuiz>>,
+    TError,
+    { lessonId: string; data: BodyType<QuizSubmitRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof submitQuiz>>,
+  TError,
+  { lessonId: string; data: BodyType<QuizSubmitRequest> },
+  TContext
+> => {
+  return useMutation(getSubmitQuizMutationOptions(options));
+};
+
+/**
+ * @summary Get topic-level learning analytics
+ */
+export const getGetLessonAnalyticsUrl = (lessonId: string) => {
+  return `/api/lessons/${lessonId}/analytics`;
+};
+
+export const getLessonAnalytics = async (
+  lessonId: string,
+  options?: RequestInit,
+): Promise<LearningAnalytics> => {
+  return customFetch<LearningAnalytics>(getGetLessonAnalyticsUrl(lessonId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLessonAnalyticsQueryKey = (lessonId: string) => {
+  return [`/api/lessons/${lessonId}/analytics`] as const;
+};
+
+export const getGetLessonAnalyticsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLessonAnalytics>>,
+  TError = ErrorType<unknown>,
+>(
+  lessonId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLessonAnalytics>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLessonAnalyticsQueryKey(lessonId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLessonAnalytics>>
+  > = ({ signal }) =>
+    getLessonAnalytics(lessonId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!lessonId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLessonAnalytics>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLessonAnalyticsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLessonAnalytics>>
+>;
+export type GetLessonAnalyticsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get topic-level learning analytics
+ */
+
+export function useGetLessonAnalytics<
+  TData = Awaited<ReturnType<typeof getLessonAnalytics>>,
+  TError = ErrorType<unknown>,
+>(
+  lessonId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLessonAnalytics>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLessonAnalyticsQueryOptions(lessonId, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

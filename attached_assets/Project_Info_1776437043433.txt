@@ -1,0 +1,46 @@
+GENAI PROJECT: I'm developing a gen ai project for my final year review. The below are my project info:
+
+Project Name: Multimodal RAG-based AI Video Learning Assistant
+
+Real Problem: Students waste hours on long videos and can’t revise easily. They can also need notes for it.
+
+Research Gap:
+
+  Existing tools:
+
+  > Only generate plain summaries
+  > No transformation of textual explanations into visual learning structures
+  > No topic segmentation
+  > No Q&A with video
+  > No personalization
+  > No learning analytics 
+  > No interactive support (no any pre or post video-doubt clearing sessions)
+
+  My system:
+
+  > Topic-wise understanding
+  > Interactive chat facility
+  > Personalized summaries along with the diagram or picture (if explained in the video)
+  > Quiz generation
+
+
+Overall Project Flow:
+
+Input YouTube URL
+ → Audio extraction and checks whether it is a educational, learning or study related video 
+ → Speech-to-text (Whisper or fast whisper)
+ → Text cleaning
+ → Chunking
+ → Embeddings
+ → Vector DB
+ → LLM and RAG 
+ → Features:
+     - Topic-wise summary along with the diagram of the video and notes pdf download facility
+     - Chat with video
+     - Quiz generator, Mcq based on the video course and evaluation after the test
+ → Web UI
+ → For the same youtube video, i store the processing data for certain days once it gets fully processed for the first time. Whenever the same video is given in that declared time, it gives the data instantly instead of processing it from scratch everytime.
+ → Cloud deployment
+
+If i have missed any features or project flow, you can update it. My project should be unique and efficient than other traditional apps.
+

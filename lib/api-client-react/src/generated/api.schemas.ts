@@ -8,3 +8,133 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface ProcessLessonRequest {
+  youtubeUrl: string;
+  learningGoal?: string;
+}
+
+export interface LessonSummary {
+  id: string;
+  youtubeUrl: string;
+  title: string;
+  isEducational: boolean;
+  cached: boolean;
+  topicCount: number;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface Topic {
+  id: string;
+  title: string;
+  summary: string;
+  keyPoints: string[];
+  diagram: string;
+  mastery: number;
+  startMinute: number;
+}
+
+export interface KnowledgeEdge {
+  from: string;
+  to: string;
+  relation: string;
+}
+
+export interface KnowledgeGraph {
+  nodes: string[];
+  edges: KnowledgeEdge[];
+}
+
+export interface PipelineStep {
+  name: string;
+  status: string;
+  detail: string;
+}
+
+export type Lesson = LessonSummary & {
+  overview: string;
+  transcript: string;
+  topics: Topic[];
+  knowledgeGraph: KnowledgeGraph;
+  recommendations: string[];
+  pipeline: PipelineStep[];
+};
+
+export interface ChatRequest {
+  question: string;
+}
+
+export interface Citation {
+  topicTitle: string;
+  excerpt: string;
+}
+
+export interface ChatResponse {
+  answer: string;
+  citations: Citation[];
+}
+
+export type QuizRequestDifficulty =
+  (typeof QuizRequestDifficulty)[keyof typeof QuizRequestDifficulty];
+
+export const QuizRequestDifficulty = {
+  easy: "easy",
+  medium: "medium",
+  hard: "hard",
+  adaptive: "adaptive",
+} as const;
+
+export interface QuizRequest {
+  difficulty: QuizRequestDifficulty;
+  count: number;
+}
+
+export interface QuizQuestion {
+  id: string;
+  concept: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface Quiz {
+  id: string;
+  lessonId: string;
+  difficulty: string;
+  questions: QuizQuestion[];
+}
+
+export type QuizSubmitRequestAnswersItem = {
+  questionId: string;
+  selectedIndex: number;
+};
+
+export interface QuizSubmitRequest {
+  quizId: string;
+  answers: QuizSubmitRequestAnswersItem[];
+}
+
+export interface QuizResult {
+  score: number;
+  total: number;
+  percentage: number;
+  weakConcepts: string[];
+  nextDifficulty: string;
+  feedback: string;
+}
+
+export type LearningAnalyticsTopicProgressItem = {
+  topic: string;
+  mastery: number;
+  quizScore: number;
+};
+
+export interface LearningAnalytics {
+  lessonId: string;
+  averageMastery: number;
+  completedQuizzes: number;
+  weakConcepts: string[];
+  topicProgress: LearningAnalyticsTopicProgressItem[];
+}

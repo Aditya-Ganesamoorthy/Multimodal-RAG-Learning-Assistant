@@ -14,3 +14,223 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary Process a YouTube learning video
+ */
+export const ProcessLessonBody = zod.object({
+  youtubeUrl: zod.string(),
+  learningGoal: zod.string().optional(),
+});
+
+export const ProcessLessonResponse = zod
+  .object({
+    id: zod.string(),
+    youtubeUrl: zod.string(),
+    title: zod.string(),
+    isEducational: zod.boolean(),
+    cached: zod.boolean(),
+    topicCount: zod.number(),
+    createdAt: zod.string(),
+    expiresAt: zod.string(),
+  })
+  .and(
+    zod.object({
+      overview: zod.string(),
+      transcript: zod.string(),
+      topics: zod.array(
+        zod.object({
+          id: zod.string(),
+          title: zod.string(),
+          summary: zod.string(),
+          keyPoints: zod.array(zod.string()),
+          diagram: zod.string(),
+          mastery: zod.number(),
+          startMinute: zod.number(),
+        }),
+      ),
+      knowledgeGraph: zod.object({
+        nodes: zod.array(zod.string()),
+        edges: zod.array(
+          zod.object({
+            from: zod.string(),
+            to: zod.string(),
+            relation: zod.string(),
+          }),
+        ),
+      }),
+      recommendations: zod.array(zod.string()),
+      pipeline: zod.array(
+        zod.object({
+          name: zod.string(),
+          status: zod.string(),
+          detail: zod.string(),
+        }),
+      ),
+    }),
+  );
+
+/**
+ * @summary List cached lessons
+ */
+export const ListLessonsResponseItem = zod.object({
+  id: zod.string(),
+  youtubeUrl: zod.string(),
+  title: zod.string(),
+  isEducational: zod.boolean(),
+  cached: zod.boolean(),
+  topicCount: zod.number(),
+  createdAt: zod.string(),
+  expiresAt: zod.string(),
+});
+export const ListLessonsResponse = zod.array(ListLessonsResponseItem);
+
+/**
+ * @summary Get a processed lesson
+ */
+export const GetLessonParams = zod.object({
+  lessonId: zod.coerce.string(),
+});
+
+export const GetLessonResponse = zod
+  .object({
+    id: zod.string(),
+    youtubeUrl: zod.string(),
+    title: zod.string(),
+    isEducational: zod.boolean(),
+    cached: zod.boolean(),
+    topicCount: zod.number(),
+    createdAt: zod.string(),
+    expiresAt: zod.string(),
+  })
+  .and(
+    zod.object({
+      overview: zod.string(),
+      transcript: zod.string(),
+      topics: zod.array(
+        zod.object({
+          id: zod.string(),
+          title: zod.string(),
+          summary: zod.string(),
+          keyPoints: zod.array(zod.string()),
+          diagram: zod.string(),
+          mastery: zod.number(),
+          startMinute: zod.number(),
+        }),
+      ),
+      knowledgeGraph: zod.object({
+        nodes: zod.array(zod.string()),
+        edges: zod.array(
+          zod.object({
+            from: zod.string(),
+            to: zod.string(),
+            relation: zod.string(),
+          }),
+        ),
+      }),
+      recommendations: zod.array(zod.string()),
+      pipeline: zod.array(
+        zod.object({
+          name: zod.string(),
+          status: zod.string(),
+          detail: zod.string(),
+        }),
+      ),
+    }),
+  );
+
+/**
+ * @summary Ask a RAG question about the video
+ */
+export const ChatWithLessonParams = zod.object({
+  lessonId: zod.coerce.string(),
+});
+
+export const ChatWithLessonBody = zod.object({
+  question: zod.string(),
+});
+
+export const ChatWithLessonResponse = zod.object({
+  answer: zod.string(),
+  citations: zod.array(
+    zod.object({
+      topicTitle: zod.string(),
+      excerpt: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Generate an adaptive quiz
+ */
+export const GenerateQuizParams = zod.object({
+  lessonId: zod.coerce.string(),
+});
+
+export const GenerateQuizBody = zod.object({
+  difficulty: zod.enum(["easy", "medium", "hard", "adaptive"]),
+  count: zod.number(),
+});
+
+export const GenerateQuizResponse = zod.object({
+  id: zod.string(),
+  lessonId: zod.string(),
+  difficulty: zod.string(),
+  questions: zod.array(
+    zod.object({
+      id: zod.string(),
+      concept: zod.string(),
+      question: zod.string(),
+      options: zod.array(zod.string()),
+      correctIndex: zod.number(),
+      explanation: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Evaluate quiz attempt and detect weak concepts
+ */
+export const SubmitQuizParams = zod.object({
+  lessonId: zod.coerce.string(),
+});
+
+export const SubmitQuizBody = zod.object({
+  quizId: zod.string(),
+  answers: zod.array(
+    zod.object({
+      questionId: zod.string(),
+      selectedIndex: zod.number(),
+    }),
+  ),
+});
+
+export const SubmitQuizResponse = zod.object({
+  score: zod.number(),
+  total: zod.number(),
+  percentage: zod.number(),
+  weakConcepts: zod.array(zod.string()),
+  nextDifficulty: zod.string(),
+  feedback: zod.string(),
+});
+
+/**
+ * @summary Get topic-level learning analytics
+ */
+export const GetLessonAnalyticsParams = zod.object({
+  lessonId: zod.coerce.string(),
+});
+
+export const GetLessonAnalyticsResponse = zod.object({
+  lessonId: zod.string(),
+  averageMastery: zod.number(),
+  completedQuizzes: zod.number(),
+  weakConcepts: zod.array(zod.string()),
+  topicProgress: zod.array(
+    zod.object({
+      topic: zod.string(),
+      mastery: zod.number(),
+      quizScore: zod.number(),
+    }),
+  ),
+});

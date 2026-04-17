@@ -1,0 +1,3 @@
+Railway.com Deployed Database Access link:
+
+mysql://root:avHCkUCVElPRrNQciYpRNKoOpxFGpdjd@interchange.proxy.rlwy.net:24926/railway

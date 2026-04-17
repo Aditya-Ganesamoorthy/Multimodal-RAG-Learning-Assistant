@@ -6,4 +6,23 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./chatRequest";
+export * from "./chatResponse";
+export * from "./citation";
 export * from "./healthStatus";
+export * from "./knowledgeEdge";
+export * from "./knowledgeGraph";
+export * from "./learningAnalytics";
+export * from "./learningAnalyticsTopicProgressItem";
+export * from "./lesson";
+export * from "./lessonSummary";
+export * from "./pipelineStep";
+export * from "./processLessonRequest";
+export * from "./quiz";
+export * from "./quizQuestion";
+export * from "./quizRequest";
+export * from "./quizRequestDifficulty";
+export * from "./quizResult";
+export * from "./quizSubmitRequest";
+export * from "./quizSubmitRequestAnswersItem";
+export * from "./topic";

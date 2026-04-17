@@ -1,6 +1,5 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
   description: API specification
@@ -10,6 +9,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: learning
+    description: Video learning assistant operations
 paths:
   /healthz:
     get:
@@ -24,6 +25,146 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /lessons/process:
+    post:
+      operationId: processLesson
+      tags: [learning]
+      summary: Process a YouTube learning video
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcessLessonRequest"
+      responses:
+        "200":
+          description: Processed lesson
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lesson"
+  /lessons:
+    get:
+      operationId: listLessons
+      tags: [learning]
+      summary: List cached lessons
+      responses:
+        "200":
+          description: Cached lessons
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LessonSummary"
+  /lessons/{lessonId}:
+    get:
+      operationId: getLesson
+      tags: [learning]
+      summary: Get a processed lesson
+      parameters:
+        - name: lessonId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Lesson detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lesson"
+  /lessons/{lessonId}/chat:
+    post:
+      operationId: chatWithLesson
+      tags: [learning]
+      summary: Ask a RAG question about the video
+      parameters:
+        - name: lessonId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: Context-aware answer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+  /lessons/{lessonId}/quiz:
+    post:
+      operationId: generateQuiz
+      tags: [learning]
+      summary: Generate an adaptive quiz
+      parameters:
+        - name: lessonId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuizRequest"
+      responses:
+        "200":
+          description: Quiz questions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quiz"
+  /lessons/{lessonId}/quiz/submit:
+    post:
+      operationId: submitQuiz
+      tags: [learning]
+      summary: Evaluate quiz attempt and detect weak concepts
+      parameters:
+        - name: lessonId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuizSubmitRequest"
+      responses:
+        "200":
+          description: Quiz result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuizResult"
+  /lessons/{lessonId}/analytics:
+    get:
+      operationId: getLessonAnalytics
+      tags: [learning]
+      summary: Get topic-level learning analytics
+      parameters:
+        - name: lessonId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Analytics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningAnalytics"
 components:
   schemas:
     HealthStatus:
@@ -31,6 +172,233 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
-
+      required: [status]
+    ProcessLessonRequest:
+      type: object
+      properties:
+        youtubeUrl:
+          type: string
+        learningGoal:
+          type: string
+      required: [youtubeUrl]
+    LessonSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        youtubeUrl:
+          type: string
+        title:
+          type: string
+        isEducational:
+          type: boolean
+        cached:
+          type: boolean
+        topicCount:
+          type: integer
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+      required: [id, youtubeUrl, title, isEducational, cached, topicCount, createdAt, expiresAt]
+    Lesson:
+      allOf:
+        - $ref: "#/components/schemas/LessonSummary"
+        - type: object
+          properties:
+            overview:
+              type: string
+            transcript:
+              type: string
+            topics:
+              type: array
+              items:
+                $ref: "#/components/schemas/Topic"
+            knowledgeGraph:
+              $ref: "#/components/schemas/KnowledgeGraph"
+            recommendations:
+              type: array
+              items:
+                type: string
+            pipeline:
+              type: array
+              items:
+                $ref: "#/components/schemas/PipelineStep"
+          required: [overview, transcript, topics, knowledgeGraph, recommendations, pipeline]
+    Topic:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        keyPoints:
+          type: array
+          items:
+            type: string
+        diagram:
+          type: string
+        mastery:
+          type: integer
+        startMinute:
+          type: integer
+      required: [id, title, summary, keyPoints, diagram, mastery, startMinute]
+    KnowledgeGraph:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items:
+            type: string
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeEdge"
+      required: [nodes, edges]
+    KnowledgeEdge:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        relation:
+          type: string
+      required: [from, to, relation]
+    PipelineStep:
+      type: object
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+        detail:
+          type: string
+      required: [name, status, detail]
+    ChatRequest:
+      type: object
+      properties:
+        question:
+          type: string
+      required: [question]
+    ChatResponse:
+      type: object
+      properties:
+        answer:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Citation"
+      required: [answer, citations]
+    Citation:
+      type: object
+      properties:
+        topicTitle:
+          type: string
+        excerpt:
+          type: string
+      required: [topicTitle, excerpt]
+    QuizRequest:
+      type: object
+      properties:
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, adaptive]
+        count:
+          type: integer
+      required: [difficulty, count]
+    Quiz:
+      type: object
+      properties:
+        id:
+          type: string
+        lessonId:
+          type: string
+        difficulty:
+          type: string
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuizQuestion"
+      required: [id, lessonId, difficulty, questions]
+    QuizQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        concept:
+          type: string
+        question:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        correctIndex:
+          type: integer
+        explanation:
+          type: string
+      required: [id, concept, question, options, correctIndex, explanation]
+    QuizSubmitRequest:
+      type: object
+      properties:
+        quizId:
+          type: string
+        answers:
+          type: array
+          items:
+            type: object
+            properties:
+              questionId:
+                type: string
+              selectedIndex:
+                type: integer
+            required: [questionId, selectedIndex]
+      required: [quizId, answers]
+    QuizResult:
+      type: object
+      properties:
+        score:
+          type: integer
+        total:
+          type: integer
+        percentage:
+          type: integer
+        weakConcepts:
+          type: array
+          items:
+            type: string
+        nextDifficulty:
+          type: string
+        feedback:
+          type: string
+      required: [score, total, percentage, weakConcepts, nextDifficulty, feedback]
+    LearningAnalytics:
+      type: object
+      properties:
+        lessonId:
+          type: string
+        averageMastery:
+          type: integer
+        completedQuizzes:
+          type: integer
+        weakConcepts:
+          type: array
+          items:
+            type: string
+        topicProgress:
+          type: array
+          items:
+            type: object
+            properties:
+              topic:
+                type: string
+              mastery:
+                type: integer
+              quizScore:
+                type: integer
+            required: [topic, mastery, quizScore]
+      required: [lessonId, averageMastery, completedQuizzes, weakConcepts, topicProgress]
