@@ -907,21 +907,21 @@ async function extractVideoFrames(url: string, topics: Topic[], transcript: stri
       const base64 = buffer.toString("base64");
       const { description, contentType } = await analyzeFrameWithVision(base64, ts);
 
-      // Include frame if it has real content description
-      if (description.length > 8) {
-        const topicId = topics.find((t, i) => {
-          const nextStart = (topics[i + 1]?.startMinute ?? 9999) * 60;
-          return t.startMinute * 60 <= ts && ts < nextStart;
-        })?.id;
-        frames.push({
-          id: `frame-${ts}`,
-          timestamp: ts,
-          imageDataUrl: `data:image/jpeg;base64,${base64}`,
-          analysis: description,
-          contentType,
-          topicId,
-        });
-      }
+      // Always include frame — even if analysis failed or returned empty
+      // (a screenshot at the right timestamp is useful even without AI description)
+      const effectiveType = contentType === "none" && !description ? "screenshot" : contentType;
+      const topicId = topics.find((t, i) => {
+        const nextStart = (topics[i + 1]?.startMinute ?? 9999) * 60;
+        return t.startMinute * 60 <= ts && ts < nextStart;
+      })?.id;
+      frames.push({
+        id: `frame-${ts}`,
+        timestamp: ts,
+        imageDataUrl: `data:image/jpeg;base64,${base64}`,
+        analysis: description || "",
+        contentType: effectiveType as VideoFrame["contentType"],
+        topicId,
+      });
     } catch {
       // skip failed frame
     } finally {

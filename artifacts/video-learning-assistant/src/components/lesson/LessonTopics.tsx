@@ -93,13 +93,14 @@ function formatMinute(minutes: number) {
 }
 
 const contentTypeConfig: Record<string, { label: string; icon: React.ReactNode; badgeColor: string; borderColor: string }> = {
-  diagram:  { label: "Diagram",  icon: <Network className="w-3 h-3" />,                       badgeColor: "bg-purple-500/15 text-purple-300 border-purple-500/30", borderColor: "border-purple-500/30" },
-  table:    { label: "Table",    icon: <Table2 className="w-3 h-3" />,                         badgeColor: "bg-blue-500/15 text-blue-300 border-blue-500/30",     borderColor: "border-blue-500/30" },
-  code:     { label: "Code",     icon: <Code2 className="w-3 h-3" />,                          badgeColor: "bg-green-500/15 text-green-300 border-green-500/30",  borderColor: "border-green-500/30" },
-  slide:    { label: "Slide",    icon: <Layers className="w-3 h-3" />,                         badgeColor: "bg-orange-500/15 text-orange-300 border-orange-500/30", borderColor: "border-orange-500/30" },
-  chart:    { label: "Chart",    icon: <BarChart2 className="w-3 h-3" />,                      badgeColor: "bg-pink-500/15 text-pink-300 border-pink-500/30",     borderColor: "border-pink-500/30" },
-  formula:  { label: "Formula",  icon: <span className="text-xs font-bold">∑</span>,           badgeColor: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30", borderColor: "border-indigo-500/30" },
-  none:     { label: "Screenshot", icon: <Camera className="w-3 h-3" />,                       badgeColor: "bg-muted/60 text-muted-foreground border-border",     borderColor: "border-border" },
+  diagram:    { label: "Diagram",    icon: <Network className="w-3 h-3" />,               badgeColor: "bg-purple-500/15 text-purple-300 border-purple-500/30",  borderColor: "border-purple-500/30" },
+  table:      { label: "Table",      icon: <Table2 className="w-3 h-3" />,                badgeColor: "bg-blue-500/15 text-blue-300 border-blue-500/30",        borderColor: "border-blue-500/30" },
+  code:       { label: "Code",       icon: <Code2 className="w-3 h-3" />,                 badgeColor: "bg-green-500/15 text-green-300 border-green-500/30",     borderColor: "border-green-500/30" },
+  slide:      { label: "Slide",      icon: <Layers className="w-3 h-3" />,                badgeColor: "bg-orange-500/15 text-orange-300 border-orange-500/30",  borderColor: "border-orange-500/30" },
+  chart:      { label: "Chart",      icon: <BarChart2 className="w-3 h-3" />,             badgeColor: "bg-pink-500/15 text-pink-300 border-pink-500/30",        borderColor: "border-pink-500/30" },
+  formula:    { label: "Formula",    icon: <span className="text-xs font-bold">∑</span>,  badgeColor: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",  borderColor: "border-indigo-500/30" },
+  none:       { label: "Screenshot", icon: <Camera className="w-3 h-3" />,                badgeColor: "bg-muted/60 text-muted-foreground border-border",        borderColor: "border-border" },
+  screenshot: { label: "Screenshot", icon: <Camera className="w-3 h-3" />,                badgeColor: "bg-muted/60 text-muted-foreground border-border",        borderColor: "border-border" },
 };
 
 function getCfg(contentType: string) {
@@ -186,21 +187,13 @@ function SectionHeading({ icon, children }: { icon: React.ReactNode; children: R
 
 function TopicSection({
   topic,
-  frames,
+  topicFrames,
   index,
 }: {
   topic: Topic;
-  frames: VideoFrame[];
+  topicFrames: VideoFrame[];
   index: number;
 }) {
-  // Frames for this topic, sorted by timestamp
-  const topicFrames = frames
-    .filter(
-      (f) =>
-        f.topicId === topic.id ||
-        (!f.topicId && f.timestamp >= topic.startMinute * 60),
-    )
-    .sort((a, b) => a.timestamp - b.timestamp);
 
   const heroFrame = topicFrames[0] ?? null;
   // Split remaining frames: show half after explanation, half before key takeaways
@@ -387,6 +380,39 @@ function TopicSection({
   );
 }
 
+function assignFramesToTopics(topics: Topic[], frames: VideoFrame[]): Map<string, VideoFrame[]> {
+  const map = new Map<string, VideoFrame[]>(topics.map((t) => [t.id, []]));
+
+  for (const frame of frames) {
+    if (frame.topicId && map.has(frame.topicId)) {
+      map.get(frame.topicId)!.push(frame);
+    } else {
+      // Assign by timestamp range
+      let assigned = false;
+      for (let i = 0; i < topics.length; i++) {
+        const startSec = topics[i].startMinute * 60;
+        const endSec = (topics[i + 1]?.startMinute ?? 99999) * 60;
+        if (frame.timestamp >= startSec && frame.timestamp < endSec) {
+          map.get(topics[i].id)!.push(frame);
+          assigned = true;
+          break;
+        }
+      }
+      // If still not assigned (e.g. before first topic), add to first topic
+      if (!assigned && topics.length > 0) {
+        map.get(topics[0].id)!.push(frame);
+      }
+    }
+  }
+
+  // Sort each topic's frames by timestamp
+  for (const [id, list] of map) {
+    map.set(id, list.sort((a, b) => a.timestamp - b.timestamp));
+  }
+
+  return map;
+}
+
 export function LessonTopics({
   topics,
   frames,
@@ -394,9 +420,7 @@ export function LessonTopics({
   topics: Topic[];
   frames: VideoFrame[];
 }) {
-  const unassignedFrames = frames
-    .filter((f) => !topics.some((t) => f.topicId === t.id))
-    .sort((a, b) => a.timestamp - b.timestamp);
+  const framesByTopic = assignFramesToTopics(topics, frames);
 
   return (
     <div className="space-y-0">
@@ -434,18 +458,13 @@ export function LessonTopics({
       </nav>
 
       {topics.map((topic, i) => (
-        <TopicSection key={topic.id} topic={topic} frames={frames} index={i} />
+        <TopicSection
+          key={topic.id}
+          topic={topic}
+          topicFrames={framesByTopic.get(topic.id) ?? []}
+          index={i}
+        />
       ))}
-
-      {unassignedFrames.length > 0 && (
-        <div className="mt-4">
-          <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-            <Camera className="w-4 h-4 text-primary" />
-            Additional Screenshots
-          </h3>
-          <InlineFrameGrid frames={unassignedFrames} />
-        </div>
-      )}
     </div>
   );
 }
