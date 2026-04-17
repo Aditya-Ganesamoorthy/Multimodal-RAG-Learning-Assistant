@@ -792,8 +792,65 @@ Use "formula" when: mathematical equations, formulas, proofs.`,
   }
 }
 
-async function extractVideoFrames(url: string, topics: Topic[]): Promise<VideoFrame[]> {
+async function getVideoDuration(url: string): Promise<number> {
+  try {
+    const { stdout } = await execFileAsync(
+      "yt-dlp",
+      ["--print", "duration", url],
+      { timeout: 15_000, maxBuffer: 1024 * 1024 },
+    );
+    const secs = parseInt(stdout.trim(), 10);
+    return Number.isFinite(secs) && secs > 0 ? secs : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function keywordTimestampsFromTranscript(transcript: string, durationSeconds: number): number[] {
+  const visualCuePatterns = [
+    "for example",
+    "here is an example",
+    "let me show",
+    "as you can see",
+    "look at this",
+    "notice that",
+    "this diagram",
+    "this chart",
+    "this graph",
+    "this table",
+    "the figure",
+    "take a look",
+    "shown here",
+    "illustrated",
+    "in this slide",
+    "on the screen",
+  ];
+  const lower = transcript.toLowerCase();
+  const len = transcript.length;
+  const timestamps: number[] = [];
+  for (const kw of visualCuePatterns) {
+    let from = 0;
+    while (from < len) {
+      const pos = lower.indexOf(kw, from);
+      if (pos === -1) break;
+      const ts = Math.round((pos / len) * durationSeconds);
+      if (ts > 10 && ts < durationSeconds - 10) {
+        timestamps.push(ts);
+      }
+      from = pos + kw.length;
+    }
+  }
+  return timestamps;
+}
+
+async function extractVideoFrames(url: string, topics: Topic[], transcript: string): Promise<VideoFrame[]> {
   let streamUrl = "";
+  let durationSeconds = 0;
+
+  try {
+    durationSeconds = await getVideoDuration(url);
+  } catch { }
+
   try {
     const { stdout } = await execFileAsync(
       "yt-dlp",
@@ -806,62 +863,78 @@ async function extractVideoFrames(url: string, topics: Topic[]): Promise<VideoFr
   }
   if (!streamUrl || streamUrl.length < 10) return [];
 
-  const topicTimestamps = topics.map((t) => t.startMinute * 60).filter((s) => s >= 10);
-  const fixedSamples = [30, 90, 180, 300, 480, 720, 1020];
-  const allTimestamps = Array.from(new Set([...fixedSamples, ...topicTimestamps]))
-    .sort((a, b) => a - b)
-    .slice(0, 10);
+  // Periodic sampling — every 5 min for short videos, 10 min for long
+  const intervalSec = durationSeconds > 5400 ? 600 : 300;
+  const effectiveDuration = durationSeconds > 0 ? durationSeconds : 1800;
+  const periodicTs: number[] = [];
+  for (let t = 60; t < effectiveDuration - 30; t += intervalSec) {
+    periodicTs.push(t);
+  }
+
+  // One screenshot per topic start
+  const topicTs = topics.map((t) => Math.max(10, t.startMinute * 60));
+
+  // Keyword-triggered moments from transcript
+  const keywordTs = durationSeconds > 0
+    ? keywordTimestampsFromTranscript(transcript, durationSeconds)
+    : [];
+
+  // Merge, deduplicate with min 45 s gap, cap at 22 frames
+  const merged = Array.from(new Set([...periodicTs, ...topicTs, ...keywordTs])).sort((a, b) => a - b);
+  const selected: number[] = [];
+  let lastPicked = -999;
+  for (const ts of merged) {
+    if (ts - lastPicked >= 45) {
+      selected.push(ts);
+      lastPicked = ts;
+    }
+    if (selected.length >= 22) break;
+  }
 
   const frames: VideoFrame[] = [];
-  await Promise.all(
-    allTimestamps.map(async (ts) => {
-      const dir = mkdtempSync(join(tmpdir(), "rag-frame-"));
-      try {
-        const framePath = join(dir, "frame.jpg");
-        await execFileAsync(
-          "ffmpeg",
-          [
-            "-ss", String(ts),
-            "-i", streamUrl,
-            "-frames:v", "1",
-            "-s", "640x360",
-            "-q:v", "4",
-            "-y",
-            framePath,
-          ],
-          { timeout: 20_000 },
-        );
-        const buffer = readFileSync(framePath);
-        const base64 = buffer.toString("base64");
-        const { description, contentType } = await analyzeFrameWithVision(base64, ts);
-        if (contentType !== "none" && description.length > 10) {
-          const topicId = topics.find((t, i) => {
-            const nextStart = (topics[i + 1]?.startMinute ?? 9999) * 60;
-            return t.startMinute * 60 <= ts && ts < nextStart;
-          })?.id;
-          frames.push({
-            id: `frame-${ts}`,
-            timestamp: ts,
-            imageDataUrl: `data:image/jpeg;base64,${base64}`,
-            analysis: description,
-            contentType,
-            topicId,
-          });
-        }
-      } catch {
-        // skip
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
+
+  // Sequential to avoid hammering resources
+  for (const ts of selected) {
+    const dir = mkdtempSync(join(tmpdir(), "rag-frame-"));
+    try {
+      const framePath = join(dir, "frame.jpg");
+      await execFileAsync(
+        "ffmpeg",
+        ["-ss", String(ts), "-i", streamUrl, "-frames:v", "1", "-s", "640x360", "-q:v", "5", "-y", framePath],
+        { timeout: 20_000 },
+      );
+      const buffer = readFileSync(framePath);
+      const base64 = buffer.toString("base64");
+      const { description, contentType } = await analyzeFrameWithVision(base64, ts);
+
+      // Include frame if it has real content description
+      if (description.length > 8) {
+        const topicId = topics.find((t, i) => {
+          const nextStart = (topics[i + 1]?.startMinute ?? 9999) * 60;
+          return t.startMinute * 60 <= ts && ts < nextStart;
+        })?.id;
+        frames.push({
+          id: `frame-${ts}`,
+          timestamp: ts,
+          imageDataUrl: `data:image/jpeg;base64,${base64}`,
+          analysis: description,
+          contentType,
+          topicId,
+        });
       }
-    }),
-  );
+    } catch {
+      // skip failed frame
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
   return frames.sort((a, b) => a.timestamp - b.timestamp);
 }
 
 async function buildLesson(url: string, transcript: string, title: string, source: string): Promise<Lesson> {
   const structured = await buildTopicsWithLlm(transcript, title);
   const topics = structured.topics;
-  const videoFrames = await extractVideoFrames(url, topics).catch(() => [] as VideoFrame[]);
+  const videoFrames = await extractVideoFrames(url, topics, transcript).catch(() => [] as VideoFrame[]);
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + 10 * 24 * 60 * 60 * 1000);
   const isEducational = classifyEducational(transcript);

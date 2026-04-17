@@ -12,6 +12,8 @@ import {
   Code2,
   Table2,
   Layers,
+  Image,
+  PlayCircle,
 } from "lucide-react";
 import mermaid from "mermaid";
 
@@ -77,8 +79,10 @@ function MermaidDiagram({ chart }: { chart: string }) {
 }
 
 function formatTime(seconds: number) {
-  const m = Math.floor(seconds / 60);
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
@@ -88,42 +92,85 @@ function formatMinute(minutes: number) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-const contentTypeConfig: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
-  diagram: { label: "Diagram", icon: <Network className="w-3 h-3" />, color: "bg-purple-500/10 text-purple-700 border-purple-200" },
-  table: { label: "Table", icon: <Table2 className="w-3 h-3" />, color: "bg-blue-500/10 text-blue-700 border-blue-200" },
-  code: { label: "Code", icon: <Code2 className="w-3 h-3" />, color: "bg-green-500/10 text-green-700 border-green-200" },
-  slide: { label: "Slide", icon: <Layers className="w-3 h-3" />, color: "bg-orange-500/10 text-orange-700 border-orange-200" },
-  chart: { label: "Chart", icon: <BarChart2 className="w-3 h-3" />, color: "bg-pink-500/10 text-pink-700 border-pink-200" },
-  formula: { label: "Formula", icon: <span className="text-xs font-bold">∑</span>, color: "bg-indigo-500/10 text-indigo-700 border-indigo-200" },
+const contentTypeConfig: Record<string, { label: string; icon: React.ReactNode; badgeColor: string; borderColor: string }> = {
+  diagram:  { label: "Diagram",  icon: <Network className="w-3 h-3" />,                       badgeColor: "bg-purple-500/15 text-purple-300 border-purple-500/30", borderColor: "border-purple-500/30" },
+  table:    { label: "Table",    icon: <Table2 className="w-3 h-3" />,                         badgeColor: "bg-blue-500/15 text-blue-300 border-blue-500/30",     borderColor: "border-blue-500/30" },
+  code:     { label: "Code",     icon: <Code2 className="w-3 h-3" />,                          badgeColor: "bg-green-500/15 text-green-300 border-green-500/30",  borderColor: "border-green-500/30" },
+  slide:    { label: "Slide",    icon: <Layers className="w-3 h-3" />,                         badgeColor: "bg-orange-500/15 text-orange-300 border-orange-500/30", borderColor: "border-orange-500/30" },
+  chart:    { label: "Chart",    icon: <BarChart2 className="w-3 h-3" />,                      badgeColor: "bg-pink-500/15 text-pink-300 border-pink-500/30",     borderColor: "border-pink-500/30" },
+  formula:  { label: "Formula",  icon: <span className="text-xs font-bold">∑</span>,           badgeColor: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30", borderColor: "border-indigo-500/30" },
+  none:     { label: "Screenshot", icon: <Camera className="w-3 h-3" />,                       badgeColor: "bg-muted/60 text-muted-foreground border-border",     borderColor: "border-border" },
 };
 
-function VideoFrameCard({ frame }: { frame: VideoFrame }) {
-  const cfg = contentTypeConfig[frame.contentType] ?? { label: frame.contentType, icon: <Camera className="w-3 h-3" />, color: "bg-muted text-muted-foreground border-muted" };
+function getCfg(contentType: string) {
+  return contentTypeConfig[contentType] ?? contentTypeConfig["none"];
+}
+
+function HeroFrame({ frame }: { frame: VideoFrame }) {
+  const cfg = getCfg(frame.contentType);
   return (
-    <div className="rounded-xl border overflow-hidden bg-card shadow-sm">
+    <div className={`rounded-xl overflow-hidden border-2 ${cfg.borderColor} bg-card shadow-md my-4`}>
       <div className="relative">
         <img
           src={frame.imageDataUrl}
-          alt={`Video frame at ${formatTime(frame.timestamp)}`}
-          className="w-full object-cover"
+          alt={`Video at ${formatTime(frame.timestamp)}`}
+          className="w-full object-cover max-h-80"
           loading="lazy"
         />
         <div className="absolute top-2 left-2 flex gap-1.5">
-          <span className="inline-flex items-center gap-1 bg-black/70 text-white text-xs px-2 py-1 rounded-md font-mono">
-            <Clock className="w-3 h-3" />
+          <span className="inline-flex items-center gap-1 bg-black/75 text-white text-xs px-2.5 py-1 rounded-md font-mono backdrop-blur-sm">
+            <PlayCircle className="w-3 h-3" />
             {formatTime(frame.timestamp)}
           </span>
-          <span className={`inline-flex items-center gap-1 border text-xs px-2 py-1 rounded-md font-medium bg-white/90 ${cfg.color}`}>
+          <span className={`inline-flex items-center gap-1 border text-xs px-2 py-1 rounded-md font-medium backdrop-blur-sm ${cfg.badgeColor}`}>
             {cfg.icon}
             {cfg.label}
           </span>
         </div>
       </div>
       {frame.analysis && (
-        <div className="p-3 border-t bg-muted/20">
-          <p className="text-xs text-muted-foreground leading-relaxed">{frame.analysis}</p>
+        <div className="px-4 py-3 bg-muted/30 border-t text-xs text-muted-foreground leading-relaxed">
+          <span className="font-semibold text-foreground">Visual context: </span>
+          {frame.analysis}
         </div>
       )}
+    </div>
+  );
+}
+
+function InlineFrameGrid({ frames }: { frames: VideoFrame[] }) {
+  if (frames.length === 0) return null;
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 my-4">
+      {frames.map((frame) => {
+        const cfg = getCfg(frame.contentType);
+        return (
+          <div key={frame.id} className={`rounded-lg overflow-hidden border ${cfg.borderColor} bg-card shadow-sm`}>
+            <div className="relative">
+              <img
+                src={frame.imageDataUrl}
+                alt={`Video at ${formatTime(frame.timestamp)}`}
+                className="w-full object-cover"
+                loading="lazy"
+              />
+              <div className="absolute top-1.5 left-1.5 flex gap-1">
+                <span className="inline-flex items-center gap-1 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded font-mono backdrop-blur-sm">
+                  <Clock className="w-2.5 h-2.5" />
+                  {formatTime(frame.timestamp)}
+                </span>
+                <span className={`inline-flex items-center gap-1 border text-[10px] px-1.5 py-0.5 rounded font-medium backdrop-blur-sm ${cfg.badgeColor}`}>
+                  {cfg.label}
+                </span>
+              </div>
+            </div>
+            {frame.analysis && (
+              <div className="px-3 py-2 border-t bg-muted/20">
+                <p className="text-[11px] text-muted-foreground leading-relaxed">{frame.analysis}</p>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -146,15 +193,26 @@ function TopicSection({
   frames: VideoFrame[];
   index: number;
 }) {
-  const topicFrames = frames.filter(
-    (f) =>
-      f.topicId === topic.id ||
-      (!f.topicId && f.timestamp >= topic.startMinute * 60),
-  );
+  // Frames for this topic, sorted by timestamp
+  const topicFrames = frames
+    .filter(
+      (f) =>
+        f.topicId === topic.id ||
+        (!f.topicId && f.timestamp >= topic.startMinute * 60),
+    )
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  const heroFrame = topicFrames[0] ?? null;
+  // Split remaining frames: show half after explanation, half before key takeaways
+  const restFrames = topicFrames.slice(1);
+  const midpoint = Math.ceil(restFrames.length / 2);
+  const framesAfterExplanation = restFrames.slice(0, midpoint);
+  const framesBeforeKeyPoints = restFrames.slice(midpoint);
 
   return (
     <section id={topic.id} className="scroll-mt-6">
       <div className="mb-8">
+        {/* Header */}
         <div className="flex items-start gap-4 mb-4">
           <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
             {index + 1}
@@ -176,8 +234,17 @@ function TopicSection({
           </div>
         </div>
 
-        <p className="text-muted-foreground text-sm leading-relaxed pl-12 mb-4">{topic.summary}</p>
+        {/* Summary */}
+        <p className="text-muted-foreground text-sm leading-relaxed pl-12 mb-2">{topic.summary}</p>
 
+        {/* Hero frame — first screenshot of this topic */}
+        {heroFrame && (
+          <div className="pl-12">
+            <HeroFrame frame={heroFrame} />
+          </div>
+        )}
+
+        {/* Explanation */}
         {topic.explanation && topic.explanation !== topic.summary && (
           <div className="pl-12">
             <SectionHeading icon={<BookOpen className="w-4 h-4" />}>Explanation</SectionHeading>
@@ -187,31 +254,17 @@ function TopicSection({
           </div>
         )}
 
-        {topicFrames.length > 0 && (
+        {/* Frames interleaved after explanation */}
+        {framesAfterExplanation.length > 0 && (
           <div className="pl-12">
-            <SectionHeading icon={<Camera className="w-4 h-4" />}>
-              Visual Content from Video
+            <SectionHeading icon={<Image className="w-4 h-4" />}>
+              Video Screenshots
             </SectionHeading>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {topicFrames.map((frame) => (
-                <VideoFrameCard key={frame.id} frame={frame} />
-              ))}
-            </div>
+            <InlineFrameGrid frames={framesAfterExplanation} />
           </div>
         )}
 
-        <div className="pl-12">
-          <SectionHeading icon={<Lightbulb className="w-4 h-4" />}>Key Takeaways</SectionHeading>
-          <ul className="space-y-2">
-            {topic.keyPoints.map((point, i) => (
-              <li key={i} className="flex gap-3 text-sm text-muted-foreground">
-                <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0" />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
+        {/* Examples */}
         {topic.examples && topic.examples.length > 0 && (
           <div className="pl-12">
             <SectionHeading icon={<FlaskConical className="w-4 h-4" />}>
@@ -231,6 +284,7 @@ function TopicSection({
           </div>
         )}
 
+        {/* Tables */}
         {topic.tables && topic.tables.length > 0 && (
           <div className="pl-12">
             <SectionHeading icon={<Table2 className="w-4 h-4" />}>Data & Structures</SectionHeading>
@@ -270,6 +324,30 @@ function TopicSection({
           </div>
         )}
 
+        {/* More frames before key takeaways */}
+        {framesBeforeKeyPoints.length > 0 && (
+          <div className="pl-12">
+            <SectionHeading icon={<Camera className="w-4 h-4" />}>
+              More from this Section
+            </SectionHeading>
+            <InlineFrameGrid frames={framesBeforeKeyPoints} />
+          </div>
+        )}
+
+        {/* Key Takeaways */}
+        <div className="pl-12">
+          <SectionHeading icon={<Lightbulb className="w-4 h-4" />}>Key Takeaways</SectionHeading>
+          <ul className="space-y-2">
+            {topic.keyPoints.map((point, i) => (
+              <li key={i} className="flex gap-3 text-sm text-muted-foreground">
+                <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Mermaid Diagrams */}
         {topic.visualizations && topic.visualizations.length > 0 && (
           <div className="pl-12">
             <SectionHeading icon={<Network className="w-4 h-4" />}>
@@ -283,6 +361,7 @@ function TopicSection({
           </div>
         )}
 
+        {/* Concept Map */}
         {topic.diagram && (
           <div className="pl-12">
             <SectionHeading icon={
@@ -315,9 +394,9 @@ export function LessonTopics({
   topics: Topic[];
   frames: VideoFrame[];
 }) {
-  const unassignedFrames = frames.filter(
-    (f) => !topics.some((t) => f.topicId === t.id),
-  );
+  const unassignedFrames = frames
+    .filter((f) => !topics.some((t) => f.topicId === t.id))
+    .sort((a, b) => a.timestamp - b.timestamp);
 
   return (
     <div className="space-y-0">
@@ -326,7 +405,7 @@ export function LessonTopics({
           <h1 className="text-2xl font-bold text-foreground">Study Notes</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Complete notes for the entire video · {topics.length} topics
-            {frames.length > 0 && ` · ${frames.length} screenshots analyzed`}
+            {frames.length > 0 && ` · ${frames.length} screenshots`}
           </p>
         </div>
         <Badge variant="secondary">{topics.length} Topics</Badge>
@@ -362,13 +441,9 @@ export function LessonTopics({
         <div className="mt-4">
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
             <Camera className="w-4 h-4 text-primary" />
-            Additional Visual Content
+            Additional Screenshots
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {unassignedFrames.map((frame) => (
-              <VideoFrameCard key={frame.id} frame={frame} />
-            ))}
-          </div>
+          <InlineFrameGrid frames={unassignedFrames} />
         </div>
       )}
     </div>
