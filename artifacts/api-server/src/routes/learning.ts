@@ -863,7 +863,7 @@ async function buildLesson(url: string, transcript: string, title: string, sourc
   const topics = structured.topics;
   const videoFrames = await extractVideoFrames(url, topics).catch(() => [] as VideoFrame[]);
   const createdAt = new Date();
-  const expiresAt = new Date(createdAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(createdAt.getTime() + 10 * 24 * 60 * 60 * 1000);
   const isEducational = classifyEducational(transcript);
   const frameNote = videoFrames.length > 0
     ? `${videoFrames.length} video frames extracted and analyzed with vision AI`
