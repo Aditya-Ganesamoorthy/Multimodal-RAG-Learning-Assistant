@@ -35,7 +35,7 @@ export function AppLayout({
           <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground">
             <Brain className="w-5 h-5" />
           </div>
-          <span>RAG Learning Agent-2</span>
+          <span>RAG Learning Agent-3</span>
         </div>
 
         <div className="p-4">

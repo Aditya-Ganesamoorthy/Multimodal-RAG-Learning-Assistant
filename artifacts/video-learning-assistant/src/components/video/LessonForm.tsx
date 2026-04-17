@@ -39,10 +39,13 @@ export function LessonForm({ onSuccess }: { onSuccess: (id: string) => void }) {
           onSuccess(lesson.id);
           form.reset();
         },
-        onError: (err) => {
+        onError: (err: unknown) => {
+          const apiMessage =
+            (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+            ?? (err instanceof Error ? err.message : null);
           toast({
             title: "Error processing video",
-            description: "Failed to process the video. Ensure it has captions available.",
+            description: apiMessage ?? "Failed to process the video. Try a video that has captions (CC) enabled.",
             variant: "destructive",
           });
         },

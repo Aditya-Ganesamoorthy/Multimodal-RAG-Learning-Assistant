@@ -339,7 +339,7 @@ async function fetchTranscriptWithYtDlp(url: string) {
           join(dir, "%(id)s.%(ext)s"),
           url,
         ],
-        { timeout: 90_000, maxBuffer: 20 * 1024 * 1024 },
+        { timeout: 300_000, maxBuffer: 50 * 1024 * 1024 },
       );
     } catch {
     }
@@ -987,41 +987,63 @@ function retrieveTranscriptChunks(lesson: Lesson, query: string, limit = 5) {
     .map((item) => item.chunk);
 }
 
+function difficultyGuidance(difficulty: string): string {
+  if (difficulty === "easy") {
+    return "Easy level: Ask straightforward recall and definition questions. Questions should test whether the student remembers basic facts, terms, and definitions directly stated in the transcript. Avoid multi-step reasoning.";
+  }
+  if (difficulty === "hard") {
+    return "Hard level: Ask analysis, synthesis, and application questions. Questions should require the student to compare concepts, infer relationships, apply ideas to new scenarios, or reason through multiple steps using transcript content. Distractors should be plausible and require careful thinking.";
+  }
+  return "Medium level: Ask comprehension and application questions. Questions should test understanding of how concepts work, why steps are taken, and what they mean — not just definitions. Moderate difficulty distractors.";
+}
+
 async function createQuiz(lesson: Lesson, difficulty: string, count: number): Promise<Quiz> {
-  const selectedTopics = lesson.topics.slice(0, Math.max(1, Math.min(count, lesson.topics.length)));
-  const context = selectedTopics
+  const allTopics = lesson.topics;
+  const topicsForContext = allTopics.length > 0 ? allTopics : [];
+  const context = topicsForContext
     .map((topic) => {
-      const chunk = retrieveTranscriptChunks(lesson, `${topic.title} ${topic.summary}`, 1)[0];
-      return `Topic: ${topic.title}\nSummary: ${topic.summary}\nTranscript evidence: ${chunk?.text ?? topic.keyPoints.join(" ")}`;
+      const chunks = retrieveTranscriptChunks(lesson, `${topic.title} ${topic.summary}`, 2);
+      const evidence = chunks.map((c) => c.text).join(" ").slice(0, 600);
+      return `Topic: ${topic.title}\nSummary: ${topic.summary}\nKey points: ${topic.keyPoints.join("; ")}\nTranscript evidence: ${evidence || topic.keyPoints.join(" ")}`;
     })
-    .join("\n\n");
+    .join("\n\n---\n\n");
+
+  const guidance = difficultyGuidance(difficulty);
+
   const content = await callLlm(
     [
       {
         role: "system",
         content:
-          "You generate MCQ quizzes strictly from provided transcript evidence. Do not invent facts. Return valid JSON only.",
+          "You generate MCQ quizzes strictly from provided transcript evidence. Do not invent facts, concepts, or examples not in the transcript. Return valid JSON only.",
       },
       {
         role: "user",
-        content: `Difficulty: ${difficulty}
-Question count: ${Math.max(1, Math.min(count, selectedTopics.length))}
+        content: `${guidance}
+
+Generate exactly ${count} MCQ questions spread across the following topics. Distribute questions proportionally — cover all topics, generating more questions for richer topics.
 
 Transcript-derived context:
 ${context}
 
-Return exactly:
+Return exactly this JSON (no extra text):
 {
   "questions": [
     {
-      "concept": "concept from context",
-      "question": "MCQ question answerable from context",
-      "options": ["A", "B", "C", "D"],
+      "concept": "topic or concept name from context",
+      "question": "complete MCQ question answerable from transcript evidence",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctIndex": 0,
-      "explanation": "why the correct answer follows from transcript evidence"
+      "explanation": "why the correct answer is supported by the transcript"
     }
   ]
-}`,
+}
+
+Requirements:
+- Exactly ${count} questions total
+- 4 options per question, correctIndex is 0-3
+- All questions grounded strictly in the provided transcript evidence
+- Apply the difficulty level as described above`,
       },
     ],
     true,
@@ -1036,31 +1058,35 @@ Return exactly:
     }[];
   }>(content);
 
+  const topicForIndex = (index: number) => allTopics[index % Math.max(allTopics.length, 1)];
   const quiz: Quiz = {
     id: randomUUID(),
     lessonId: lesson.id,
     difficulty,
-    questions: (parsed.questions ?? []).slice(0, count).map((question, index) => ({
-      id: `q-${index + 1}`,
-      concept: String(question.concept ?? selectedTopics[index]?.title ?? "Transcript concept"),
-      question: String(question.question ?? `What does the transcript say about ${selectedTopics[index]?.title ?? "this concept"}?`),
-      options:
-        Array.isArray(question.options) && question.options.length === 4
-          ? question.options.map(String)
-          : [
-              selectedTopics[index]?.summary ?? "The transcript explains this concept.",
-              "This answer is not supported by the transcript.",
-              "The video does not discuss this concept.",
-              "The transcript says this is unrelated.",
-            ],
-      correctIndex:
-        Number.isInteger(question.correctIndex) &&
-        Number(question.correctIndex) >= 0 &&
-        Number(question.correctIndex) <= 3
-          ? Number(question.correctIndex)
-          : 0,
-      explanation: String(question.explanation ?? selectedTopics[index]?.summary ?? ""),
-    })),
+    questions: (parsed.questions ?? []).slice(0, count).map((question, index) => {
+      const fallbackTopic = topicForIndex(index);
+      return {
+        id: `q-${index + 1}`,
+        concept: String(question.concept ?? fallbackTopic?.title ?? "Transcript concept"),
+        question: String(question.question ?? `What does the transcript say about ${fallbackTopic?.title ?? "this concept"}?`),
+        options:
+          Array.isArray(question.options) && question.options.length === 4
+            ? question.options.map(String)
+            : [
+                fallbackTopic?.summary ?? "The transcript explains this concept.",
+                "This answer is not supported by the transcript.",
+                "The video does not discuss this concept.",
+                "The transcript says this is unrelated.",
+              ],
+        correctIndex:
+          Number.isInteger(question.correctIndex) &&
+          Number(question.correctIndex) >= 0 &&
+          Number(question.correctIndex) <= 3
+            ? Number(question.correctIndex)
+            : 0,
+        explanation: String(question.explanation ?? fallbackTopic?.summary ?? ""),
+      };
+    }),
   };
   if (quiz.questions.length === 0) {
     throw new Error("LLM did not generate quiz questions from the transcript context.");
@@ -1257,20 +1283,46 @@ router.get("/lessons/:lessonId/analytics", async (req, res) => {
   }
   const localAttempts = attempts.get(params.lessonId) ?? [];
   const weakConcepts = Array.from(new Set(localAttempts.flatMap((attempt) => attempt.weakConcepts)));
-  const averageMastery = Math.round(
-    lesson.topics.reduce((total, topic) => total + topic.mastery, 0) / Math.max(lesson.topics.length, 1),
-  );
+
+  // Compute average quiz score across all attempts (0-1 scale)
+  const quizBasedMastery =
+    localAttempts.length > 0
+      ? localAttempts.reduce((sum, a) => sum + a.score / Math.max(a.total, 1), 0) / localAttempts.length
+      : null;
+
+  // Base mastery from topics (LLM assigns 0-100, convert to 0-1)
+  const baseTopicMastery =
+    lesson.topics.reduce((sum, t) => sum + t.mastery, 0) / Math.max(lesson.topics.length, 1) / 100;
+
+  // Blend quiz performance with base mastery (quiz takes precedence when available)
+  const averageMastery =
+    quizBasedMastery !== null
+      ? Math.min(1, Math.max(0, quizBasedMastery * 0.7 + baseTopicMastery * 0.3))
+      : baseTopicMastery;
+
+  // Per-topic mastery: penalise weak concepts, boost topics answered correctly
+  const topicProgress = lesson.topics.map((topic) => {
+    const isWeak = weakConcepts.includes(topic.title);
+    const baseMastery = topic.mastery / 100;
+    const topicMastery = isWeak
+      ? Math.max(0.1, baseMastery - 0.25)
+      : quizBasedMastery !== null
+        ? Math.min(1, baseMastery * 0.4 + quizBasedMastery * 0.6)
+        : baseMastery;
+    return {
+      topic: topic.title,
+      mastery: Math.round(topicMastery * 100) / 100,
+      quizScore: isWeak ? 0.45 : quizBasedMastery ?? 0.82,
+    };
+  });
+
   res.json(
     GetLessonAnalyticsResponse.parse({
       lessonId: params.lessonId,
-      averageMastery,
+      averageMastery: Math.round(averageMastery * 100) / 100,
       completedQuizzes: localAttempts.length,
       weakConcepts,
-      topicProgress: lesson.topics.map((topic) => ({
-        topic: topic.title,
-        mastery: weakConcepts.includes(topic.title) ? Math.max(30, topic.mastery - 25) : topic.mastery,
-        quizScore: weakConcepts.includes(topic.title) ? 45 : 82,
-      })),
+      topicProgress,
     }),
   );
 });
