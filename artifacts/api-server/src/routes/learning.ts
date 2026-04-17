@@ -698,7 +698,17 @@ Rules:
             rows: (t.rows as unknown[][]).map((row) => (Array.isArray(row) ? row.map(String) : [])),
           }))
         : [],
-      visualizations: Array.isArray(topic.visualizations) ? topic.visualizations.map(String) : [],
+      visualizations: Array.isArray(topic.visualizations)
+        ? topic.visualizations
+            .map((v) =>
+              String(v)
+                .replace(/\\n/g, "\n")
+                .replace(/\\t/g, "\t")
+                .replace(/\\"/g, "\"")
+                .trim(),
+            )
+            .filter((v) => v.length > 0)
+        : [],
       diagram: String(topic.diagram ?? fallbackTopics[index]?.diagram ?? ""),
       mastery: Number.isFinite(topic.mastery) ? Number(topic.mastery) : Math.max(45, 88 - index * 8),
       startMinute: Number.isFinite(topic.startMinute) ? Number(topic.startMinute) : index * 3,

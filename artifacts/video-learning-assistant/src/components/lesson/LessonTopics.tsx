@@ -18,18 +18,52 @@ import mermaid from "mermaid";
 mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "loose" });
 let mermaidCounter = 0;
 
+function normalizeMermaidChart(raw: string): string {
+  return raw
+    .replace(/\\n/g, "\n")
+    .replace(/\\t/g, "\t")
+    .replace(/\\"/g, "\"")
+    .replace(/\r\n/g, "\n")
+    .trim();
+}
+
+function cleanupMermaidArtifacts(id: string) {
+  try {
+    document.getElementById(id)?.remove();
+    document.getElementById(`d${id}`)?.remove();
+    document.querySelectorAll(`[id^="${id}"]`).forEach((el) => el.remove());
+  } catch {
+    // ignore DOM cleanup errors
+  }
+}
+
 function MermaidDiagram({ chart }: { chart: string }) {
   const [svg, setSvg] = useState("");
   const [error, setError] = useState(false);
 
   useEffect(() => {
     const id = `mermaid-${++mermaidCounter}`;
+    const normalized = normalizeMermaidChart(chart);
     setError(false);
     setSvg("");
+
+    if (!normalized) {
+      setError(true);
+      return;
+    }
+
     mermaid
-      .render(id, chart)
+      .parse(normalized)
+      .then(() => mermaid.render(id, normalized))
       .then((r) => setSvg(r.svg))
-      .catch(() => setError(true));
+      .catch(() => {
+        cleanupMermaidArtifacts(id);
+        setError(true);
+      });
+
+    return () => {
+      cleanupMermaidArtifacts(id);
+    };
   }, [chart]);
 
   if (error) return null;
