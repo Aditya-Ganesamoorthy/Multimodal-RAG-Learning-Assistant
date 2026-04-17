@@ -27,3 +27,4 @@ export * from "./quizSubmitRequest";
 export * from "./quizSubmitRequestAnswersItem";
 export * from "./topic";
 export * from "./topicTable";
+export * from "./videoFrame";

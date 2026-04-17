@@ -1,233 +1,342 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Topic } from "@workspace/api-client-react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Topic, VideoFrame } from "@workspace/api-client-react";
 import { Badge } from "@/components/ui/badge";
-import { Clock, BookOpen, Lightbulb, FlaskConical, Network } from "lucide-react";
+import {
+  BookOpen,
+  Lightbulb,
+  FlaskConical,
+  Network,
+  Clock,
+  Camera,
+  BarChart2,
+  Code2,
+  Table2,
+  Layers,
+} from "lucide-react";
 import mermaid from "mermaid";
 
 mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "loose" });
-
 let mermaidCounter = 0;
 
 function MermaidDiagram({ chart }: { chart: string }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const [svg, setSvg] = useState("");
   const [error, setError] = useState(false);
-  const [svg, setSvg] = useState<string>("");
 
   useEffect(() => {
-    const id = `mermaid-diagram-${++mermaidCounter}`;
+    const id = `mermaid-${++mermaidCounter}`;
     setError(false);
     setSvg("");
     mermaid
       .render(id, chart)
-      .then((result) => {
-        setSvg(result.svg);
-      })
-      .catch(() => {
-        setError(true);
-      });
+      .then((r) => setSvg(r.svg))
+      .catch(() => setError(true));
   }, [chart]);
 
   if (error) return null;
-  if (!svg) return <div className="h-10 animate-pulse bg-muted rounded" />;
-
+  if (!svg) return <div className="h-10 bg-muted/40 rounded animate-pulse" />;
   return (
     <div
-      ref={ref}
       className="overflow-x-auto rounded-lg border bg-white/60 dark:bg-card p-3 [&_svg]:max-w-full [&_svg]:h-auto"
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
 }
 
-function TopicTableView({ table }: { table: { title: string; headers: string[]; rows: string[][] } }) {
+function formatTime(seconds: number) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function formatMinute(minutes: number) {
+  const m = Math.floor(minutes);
+  const s = Math.round((minutes - m) * 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+const contentTypeConfig: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
+  diagram: { label: "Diagram", icon: <Network className="w-3 h-3" />, color: "bg-purple-500/10 text-purple-700 border-purple-200" },
+  table: { label: "Table", icon: <Table2 className="w-3 h-3" />, color: "bg-blue-500/10 text-blue-700 border-blue-200" },
+  code: { label: "Code", icon: <Code2 className="w-3 h-3" />, color: "bg-green-500/10 text-green-700 border-green-200" },
+  slide: { label: "Slide", icon: <Layers className="w-3 h-3" />, color: "bg-orange-500/10 text-orange-700 border-orange-200" },
+  chart: { label: "Chart", icon: <BarChart2 className="w-3 h-3" />, color: "bg-pink-500/10 text-pink-700 border-pink-200" },
+  formula: { label: "Formula", icon: <span className="text-xs font-bold">∑</span>, color: "bg-indigo-500/10 text-indigo-700 border-indigo-200" },
+};
+
+function VideoFrameCard({ frame }: { frame: VideoFrame }) {
+  const cfg = contentTypeConfig[frame.contentType] ?? { label: frame.contentType, icon: <Camera className="w-3 h-3" />, color: "bg-muted text-muted-foreground border-muted" };
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      {table.title && (
-        <div className="bg-muted/40 px-4 py-2 text-xs font-semibold text-muted-foreground border-b">{table.title}</div>
+    <div className="rounded-xl border overflow-hidden bg-card shadow-sm">
+      <div className="relative">
+        <img
+          src={frame.imageDataUrl}
+          alt={`Video frame at ${formatTime(frame.timestamp)}`}
+          className="w-full object-cover"
+          loading="lazy"
+        />
+        <div className="absolute top-2 left-2 flex gap-1.5">
+          <span className="inline-flex items-center gap-1 bg-black/70 text-white text-xs px-2 py-1 rounded-md font-mono">
+            <Clock className="w-3 h-3" />
+            {formatTime(frame.timestamp)}
+          </span>
+          <span className={`inline-flex items-center gap-1 border text-xs px-2 py-1 rounded-md font-medium bg-white/90 ${cfg.color}`}>
+            {cfg.icon}
+            {cfg.label}
+          </span>
+        </div>
+      </div>
+      {frame.analysis && (
+        <div className="p-3 border-t bg-muted/20">
+          <p className="text-xs text-muted-foreground leading-relaxed">{frame.analysis}</p>
+        </div>
       )}
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="bg-muted/30 border-b">
-            {table.headers.map((h, i) => (
-              <th key={i} className="px-4 py-2 text-left font-semibold text-card-foreground">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row, ri) => (
-            <tr key={ri} className={ri % 2 === 0 ? "bg-background" : "bg-muted/20"}>
-              {row.map((cell, ci) => (
-                <td key={ci} className="px-4 py-2 text-muted-foreground border-b last:border-b-0">
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }
 
-function formatTime(minutes: number) {
-  const m = Math.floor(minutes);
-  const s = Math.round((minutes - m) * 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
 function SectionHeading({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <h4 className="flex items-center gap-2 font-semibold text-card-foreground text-sm mb-3">
+    <h4 className="flex items-center gap-2 font-semibold text-foreground text-sm mb-3 mt-6">
       <span className="text-primary">{icon}</span>
       {children}
     </h4>
   );
 }
 
-export function LessonTopics({ topics }: { topics: Topic[] }) {
+function TopicSection({
+  topic,
+  frames,
+  index,
+}: {
+  topic: Topic;
+  frames: VideoFrame[];
+  index: number;
+}) {
+  const topicFrames = frames.filter(
+    (f) =>
+      f.topicId === topic.id ||
+      (!f.topicId && f.timestamp >= topic.startMinute * 60),
+  );
+
   return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-bold">Topics & Notes</h2>
+    <section id={topic.id} className="scroll-mt-6">
+      <div className="mb-8">
+        <div className="flex items-start gap-4 mb-4">
+          <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
+            {index + 1}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <h2 className="text-xl font-bold text-foreground">{topic.title}</h2>
+              <Badge variant="outline" className="font-mono text-xs flex items-center gap-1 shrink-0">
+                <Clock className="w-3 h-3" />
+                {formatMinute(topic.startMinute)}
+              </Badge>
+            </div>
+            <div className="flex items-center gap-2 mt-2">
+              <div className="flex-1 max-w-32 h-1.5 bg-muted rounded-full overflow-hidden">
+                <div className="h-full bg-primary" style={{ width: `${topic.mastery}%` }} />
+              </div>
+              <span className="text-xs text-muted-foreground">{topic.mastery}% mastery</span>
+            </div>
+          </div>
+        </div>
+
+        <p className="text-muted-foreground text-sm leading-relaxed pl-12 mb-4">{topic.summary}</p>
+
+        {topic.explanation && topic.explanation !== topic.summary && (
+          <div className="pl-12">
+            <SectionHeading icon={<BookOpen className="w-4 h-4" />}>Explanation</SectionHeading>
+            <div className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground">
+              <p className="text-sm leading-relaxed whitespace-pre-line">{topic.explanation}</p>
+            </div>
+          </div>
+        )}
+
+        {topicFrames.length > 0 && (
+          <div className="pl-12">
+            <SectionHeading icon={<Camera className="w-4 h-4" />}>
+              Visual Content from Video
+            </SectionHeading>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {topicFrames.map((frame) => (
+                <VideoFrameCard key={frame.id} frame={frame} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="pl-12">
+          <SectionHeading icon={<Lightbulb className="w-4 h-4" />}>Key Takeaways</SectionHeading>
+          <ul className="space-y-2">
+            {topic.keyPoints.map((point, i) => (
+              <li key={i} className="flex gap-3 text-sm text-muted-foreground">
+                <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {topic.examples && topic.examples.length > 0 && (
+          <div className="pl-12">
+            <SectionHeading icon={<FlaskConical className="w-4 h-4" />}>
+              Examples from the Video
+            </SectionHeading>
+            <div className="space-y-2">
+              {topic.examples.map((ex, i) => (
+                <div
+                  key={i}
+                  className="flex gap-3 text-sm bg-primary/5 border border-primary/10 rounded-lg px-4 py-3"
+                >
+                  <span className="font-mono text-primary font-bold shrink-0">{i + 1}.</span>
+                  <span className="text-foreground">{ex}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {topic.tables && topic.tables.length > 0 && (
+          <div className="pl-12">
+            <SectionHeading icon={<Table2 className="w-4 h-4" />}>Data & Structures</SectionHeading>
+            <div className="space-y-4">
+              {topic.tables.map((table, i) => (
+                <div key={i} className="overflow-x-auto rounded-lg border">
+                  {table.title && (
+                    <div className="bg-muted/40 px-4 py-2 text-xs font-semibold text-muted-foreground border-b">
+                      {table.title}
+                    </div>
+                  )}
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/30 border-b">
+                        {table.headers.map((h, hi) => (
+                          <th key={hi} className="px-4 py-2 text-left font-semibold text-foreground">
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {table.rows.map((row, ri) => (
+                        <tr key={ri} className={ri % 2 === 0 ? "bg-background" : "bg-muted/20"}>
+                          {row.map((cell, ci) => (
+                            <td key={ci} className="px-4 py-2 text-muted-foreground border-b last:border-b-0">
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {topic.visualizations && topic.visualizations.length > 0 && (
+          <div className="pl-12">
+            <SectionHeading icon={<Network className="w-4 h-4" />}>
+              Diagrams & Relationships
+            </SectionHeading>
+            <div className="space-y-4">
+              {topic.visualizations.map((vis, i) => (
+                <MermaidDiagram key={i} chart={vis} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {topic.diagram && (
+          <div className="pl-12">
+            <SectionHeading icon={
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="5" r="2" />
+                <circle cx="5" cy="19" r="2" />
+                <circle cx="19" cy="19" r="2" />
+                <line x1="12" y1="7" x2="5" y2="17" />
+                <line x1="12" y1="7" x2="19" y2="17" />
+              </svg>
+            }>
+              Concept Map
+            </SectionHeading>
+            <div className="bg-muted/30 p-4 rounded-lg border font-mono text-xs whitespace-pre overflow-x-auto text-foreground">
+              {topic.diagram}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-dashed my-8 pl-12" />
+    </section>
+  );
+}
+
+export function LessonTopics({
+  topics,
+  frames,
+}: {
+  topics: Topic[];
+  frames: VideoFrame[];
+}) {
+  const unassignedFrames = frames.filter(
+    (f) => !topics.some((t) => f.topicId === t.id),
+  );
+
+  return (
+    <div className="space-y-0">
+      <div className="flex justify-between items-start mb-8">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Study Notes</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Complete notes for the entire video · {topics.length} topics
+            {frames.length > 0 && ` · ${frames.length} screenshots analyzed`}
+          </p>
+        </div>
         <Badge variant="secondary">{topics.length} Topics</Badge>
       </div>
 
-      <Accordion type="single" collapsible className="w-full space-y-4" defaultValue={topics[0]?.id}>
-        {topics.map((topic) => (
-          <AccordionItem
-            value={topic.id}
-            key={topic.id}
-            className="border bg-card rounded-xl px-4 shadow-sm"
-          >
-            <AccordionTrigger className="hover:no-underline py-4">
-              <div className="flex items-center gap-4 text-left w-full pr-4">
-                <Badge
-                  variant="outline"
-                  className="shrink-0 flex items-center gap-1 font-mono text-xs"
-                >
-                  <Clock className="w-3 h-3" />
-                  {formatTime(topic.startMinute)}
-                </Badge>
-                <span className="font-semibold text-card-foreground line-clamp-1 flex-1">
-                  {topic.title}
+      <nav className="mb-10 p-4 rounded-xl border bg-card">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+          Table of Contents
+        </p>
+        <ol className="space-y-1.5">
+          {topics.map((topic, i) => (
+            <li key={topic.id}>
+              <a
+                href={`#${topic.id}`}
+                className="flex items-center gap-3 text-sm text-muted-foreground hover:text-primary transition-colors group"
+              >
+                <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-xs font-bold group-hover:bg-primary/10 shrink-0">
+                  {i + 1}
                 </span>
-                <div className="shrink-0 hidden sm:flex items-center gap-2">
-                  <div className="w-24 h-2 bg-muted rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-primary transition-all"
-                      style={{ width: `${topic.mastery}%` }}
-                    />
-                  </div>
-                  <span className="text-xs text-muted-foreground font-mono">{topic.mastery}%</span>
-                </div>
-              </div>
-            </AccordionTrigger>
+                <span className="flex-1 truncate">{topic.title}</span>
+                <span className="font-mono text-xs shrink-0">{formatMinute(topic.startMinute)}</span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
 
-            <AccordionContent className="pt-2 pb-6 space-y-6">
-              <p className="text-sm leading-relaxed text-muted-foreground">{topic.summary}</p>
+      {topics.map((topic, i) => (
+        <TopicSection key={topic.id} topic={topic} frames={frames} index={i} />
+      ))}
 
-              {topic.explanation && topic.explanation !== topic.summary && (
-                <div>
-                  <SectionHeading icon={<BookOpen className="w-4 h-4" />}>
-                    Explanation
-                  </SectionHeading>
-                  <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-line">
-                    {topic.explanation}
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <SectionHeading icon={<Lightbulb className="w-4 h-4" />}>
-                  Key Takeaways
-                </SectionHeading>
-                <ul className="space-y-2">
-                  {topic.keyPoints.map((point, i) => (
-                    <li key={i} className="flex gap-3 text-sm text-muted-foreground">
-                      <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0" />
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {topic.examples && topic.examples.length > 0 && (
-                <div>
-                  <SectionHeading icon={<FlaskConical className="w-4 h-4" />}>
-                    Examples from the Video
-                  </SectionHeading>
-                  <div className="space-y-2">
-                    {topic.examples.map((example, i) => (
-                      <div
-                        key={i}
-                        className="flex gap-3 text-sm bg-primary/5 border border-primary/10 rounded-lg px-4 py-3"
-                      >
-                        <span className="font-mono text-primary font-bold shrink-0">{i + 1}.</span>
-                        <span className="text-card-foreground">{example}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {topic.tables && topic.tables.length > 0 && (
-                <div>
-                  <SectionHeading icon={
-                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="3" y="3" width="18" height="18" rx="2" />
-                      <line x1="3" y1="9" x2="21" y2="9" />
-                      <line x1="3" y1="15" x2="21" y2="15" />
-                      <line x1="9" y1="3" x2="9" y2="21" />
-                    </svg>
-                  }>
-                    Data & Structures
-                  </SectionHeading>
-                  <div className="space-y-4">
-                    {topic.tables.map((table, i) => (
-                      <TopicTableView key={i} table={table} />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {topic.visualizations && topic.visualizations.length > 0 && (
-                <div>
-                  <SectionHeading icon={<Network className="w-4 h-4" />}>
-                    Diagrams & Relationships
-                  </SectionHeading>
-                  <div className="space-y-4">
-                    {topic.visualizations.map((vis, i) => (
-                      <MermaidDiagram key={i} chart={vis} />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {topic.diagram && (
-                <div>
-                  <SectionHeading icon={
-                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <circle cx="12" cy="5" r="2" />
-                      <circle cx="5" cy="19" r="2" />
-                      <circle cx="19" cy="19" r="2" />
-                      <line x1="12" y1="7" x2="5" y2="17" />
-                      <line x1="12" y1="7" x2="19" y2="17" />
-                    </svg>
-                  }>
-                    Concept Map
-                  </SectionHeading>
-                  <div className="bg-muted/30 p-4 rounded-lg border font-mono text-xs whitespace-pre overflow-x-auto text-card-foreground">
-                    {topic.diagram}
-                  </div>
-                </div>
-              )}
-            </AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
+      {unassignedFrames.length > 0 && (
+        <div className="mt-4">
+          <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
+            <Camera className="w-4 h-4 text-primary" />
+            Additional Visual Content
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {unassignedFrames.map((frame) => (
+              <VideoFrameCard key={frame.id} frame={frame} />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

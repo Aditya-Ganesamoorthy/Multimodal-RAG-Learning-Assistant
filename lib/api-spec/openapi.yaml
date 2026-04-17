@@ -224,7 +224,27 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/PipelineStep"
+            frames:
+              type: array
+              items:
+                $ref: "#/components/schemas/VideoFrame"
           required: [overview, transcript, topics, knowledgeGraph, recommendations, pipeline]
+    VideoFrame:
+      type: object
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: integer
+        imageDataUrl:
+          type: string
+        analysis:
+          type: string
+        contentType:
+          type: string
+        topicId:
+          type: string
+      required: [id, timestamp, imageDataUrl, analysis, contentType]
     Topic:
       type: object
       properties:

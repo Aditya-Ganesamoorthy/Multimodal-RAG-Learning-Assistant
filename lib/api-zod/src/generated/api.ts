@@ -79,6 +79,18 @@ export const ProcessLessonResponse = zod
           detail: zod.string(),
         }),
       ),
+      frames: zod
+        .array(
+          zod.object({
+            id: zod.string(),
+            timestamp: zod.number(),
+            imageDataUrl: zod.string(),
+            analysis: zod.string(),
+            contentType: zod.string(),
+            topicId: zod.string().optional(),
+          }),
+        )
+        .optional(),
     }),
   );
 
@@ -160,6 +172,18 @@ export const GetLessonResponse = zod
           detail: zod.string(),
         }),
       ),
+      frames: zod
+        .array(
+          zod.object({
+            id: zod.string(),
+            timestamp: zod.number(),
+            imageDataUrl: zod.string(),
+            analysis: zod.string(),
+            contentType: zod.string(),
+            topicId: zod.string().optional(),
+          }),
+        )
+        .optional(),
     }),
   );
 

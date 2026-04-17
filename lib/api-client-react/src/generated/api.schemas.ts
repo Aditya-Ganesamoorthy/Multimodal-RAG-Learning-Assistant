@@ -62,6 +62,15 @@ export interface PipelineStep {
   detail: string;
 }
 
+export interface VideoFrame {
+  id: string;
+  timestamp: number;
+  imageDataUrl: string;
+  analysis: string;
+  contentType: string;
+  topicId?: string;
+}
+
 export type Lesson = LessonSummary & {
   overview: string;
   transcript: string;
@@ -69,6 +78,7 @@ export type Lesson = LessonSummary & {
   knowledgeGraph: KnowledgeGraph;
   recommendations: string[];
   pipeline: PipelineStep[];
+  frames?: VideoFrame[];
 };
 
 export interface ChatRequest {

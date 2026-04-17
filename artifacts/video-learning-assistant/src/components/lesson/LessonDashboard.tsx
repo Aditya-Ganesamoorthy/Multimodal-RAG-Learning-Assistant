@@ -99,7 +99,7 @@ export function LessonDashboard({ lessonId }: { lessonId: string }) {
                 <LessonOverview lesson={lesson} />
               </TabsContent>
               <TabsContent value="topics" className="mt-0 outline-none">
-                <LessonTopics topics={lesson.topics} />
+                <LessonTopics topics={lesson.topics} frames={lesson.frames ?? []} />
               </TabsContent>
               <TabsContent value="chat" className="mt-0 outline-none">
                 <LessonChat lessonId={lesson.id} />

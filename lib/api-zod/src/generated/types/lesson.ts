@@ -9,6 +9,7 @@ import type { KnowledgeGraph } from "./knowledgeGraph";
 import type { LessonSummary } from "./lessonSummary";
 import type { PipelineStep } from "./pipelineStep";
 import type { Topic } from "./topic";
+import type { VideoFrame } from "./videoFrame";
 
 export type Lesson = LessonSummary & {
   overview: string;
@@ -17,4 +18,5 @@ export type Lesson = LessonSummary & {
   knowledgeGraph: KnowledgeGraph;
   recommendations: string[];
   pipeline: PipelineStep[];
+  frames?: VideoFrame[];
 };

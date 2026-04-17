@@ -1,6 +1,13 @@
 import React from "react";
 import { LessonSummary } from "@workspace/api-client-react";
-import { BookOpen, Brain, History, Library, Plus, Settings } from "lucide-react";
+import {
+  BookOpen,
+  Brain,
+  History,
+  Library,
+  Plus,
+  Settings,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -13,7 +20,13 @@ interface AppLayoutProps {
   isLoadingLessons: boolean;
 }
 
-export function AppLayout({ children, lessons, selectedLessonId, onSelectLesson, isLoadingLessons }: AppLayoutProps) {
+export function AppLayout({
+  children,
+  lessons,
+  selectedLessonId,
+  onSelectLesson,
+  isLoadingLessons,
+}: AppLayoutProps) {
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden text-foreground">
       {/* Sidebar */}
@@ -22,12 +35,12 @@ export function AppLayout({ children, lessons, selectedLessonId, onSelectLesson,
           <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground">
             <Brain className="w-5 h-5" />
           </div>
-          <span>RAG L</span>
+          <span>RAG Learning Agent</span>
         </div>
 
         <div className="p-4">
-          <Button 
-            className="w-full justify-start gap-2" 
+          <Button
+            className="w-full justify-start gap-2"
             variant={selectedLessonId === null ? "secondary" : "default"}
             onClick={() => onSelectLesson(null)}
           >
@@ -41,21 +54,25 @@ export function AppLayout({ children, lessons, selectedLessonId, onSelectLesson,
             <Library className="w-3 h-3" />
             <span>Cached Lessons</span>
           </div>
-          
+
           <ScrollArea className="flex-1 px-2">
             <div className="space-y-1 pb-4">
               {isLoadingLessons ? (
-                <div className="px-4 py-3 text-sm text-muted-foreground animate-pulse">Loading...</div>
+                <div className="px-4 py-3 text-sm text-muted-foreground animate-pulse">
+                  Loading...
+                </div>
               ) : lessons.length === 0 ? (
-                <div className="px-4 py-3 text-sm text-muted-foreground">No lessons yet.</div>
+                <div className="px-4 py-3 text-sm text-muted-foreground">
+                  No lessons yet.
+                </div>
               ) : (
                 lessons.map((lesson) => (
                   <button
                     key={lesson.id}
                     onClick={() => onSelectLesson(lesson.id)}
                     className={`w-full text-left px-3 py-2.5 rounded-md text-sm transition-colors flex flex-col gap-1 ${
-                      selectedLessonId === lesson.id 
-                        ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" 
+                      selectedLessonId === lesson.id
+                        ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
                         : "text-sidebar-foreground hover:bg-sidebar-accent/50"
                     }`}
                   >
@@ -63,7 +80,9 @@ export function AppLayout({ children, lessons, selectedLessonId, onSelectLesson,
                     <div className="flex items-center gap-2 text-xs text-muted-foreground font-normal">
                       <span>{lesson.topicCount} topics</span>
                       <span>•</span>
-                      <span>{new Date(lesson.createdAt).toLocaleDateString()}</span>
+                      <span>
+                        {new Date(lesson.createdAt).toLocaleDateString()}
+                      </span>
                     </div>
                   </button>
                 ))

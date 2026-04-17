@@ -46,6 +46,15 @@ type Topic = {
   startMinute: number;
 };
 
+type VideoFrame = {
+  id: string;
+  timestamp: number;
+  imageDataUrl: string;
+  analysis: string;
+  contentType: string;
+  topicId?: string;
+};
+
 type Lesson = {
   id: string;
   youtubeUrl: string;
@@ -64,6 +73,7 @@ type Lesson = {
   };
   recommendations: string[];
   pipeline: { name: string; status: string; detail: string }[];
+  frames?: VideoFrame[];
 };
 
 type Quiz = {
@@ -683,12 +693,139 @@ Rules:
   };
 }
 
+async function analyzeFrameWithVision(imageBase64: string, timestampSec: number): Promise<{
+  description: string;
+  contentType: "diagram" | "table" | "code" | "slide" | "chart" | "formula" | "none";
+}> {
+  const { baseUrl, apiKey } = getAiConfig();
+  const mins = Math.floor(timestampSec / 60);
+  const secs = timestampSec % 60;
+  const label = `${mins}:${String(secs).padStart(2, "0")}`;
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: "gpt-5-nano",
+        max_completion_tokens: 512,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image_url",
+                image_url: { url: `data:image/jpeg;base64,${imageBase64}`, detail: "low" },
+              },
+              {
+                type: "text",
+                text: `This is a frame from a YouTube educational video at timestamp ${label}. Analyze what educational visual content is shown.
+
+Return JSON exactly:
+{"contentType":"diagram|table|code|slide|chart|formula|none","description":"what is shown - describe any diagrams, tables, code, charts, formulas, or visual structures relevant to learning. Empty string if just a person talking or no meaningful visual content."}
+
+Use "none" when: only a talking head, blank background, intro/outro, or no educational visual content.
+Use "slide" when: presentation slide with text/bullets.
+Use "diagram" when: flowchart, architecture, concept map, process flow.
+Use "table" when: a table or structured grid of data.
+Use "code" when: source code, pseudocode, terminal output.
+Use "chart" when: bar chart, line graph, pie chart, histogram, scatter plot.
+Use "formula" when: mathematical equations, formulas, proofs.`,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+    const raw = data.choices?.[0]?.message?.content?.trim() ?? "";
+    const parsed = parseJsonObject<{ contentType?: string; description?: string }>(raw);
+    const validTypes = ["diagram", "table", "code", "slide", "chart", "formula", "none"];
+    const ct = validTypes.includes(parsed.contentType ?? "") ? parsed.contentType : "none";
+    return {
+      description: String(parsed.description ?? ""),
+      contentType: (ct ?? "none") as "diagram" | "table" | "code" | "slide" | "chart" | "formula" | "none",
+    };
+  } catch {
+    return { description: "", contentType: "none" };
+  }
+}
+
+async function extractVideoFrames(url: string, topics: Topic[]): Promise<VideoFrame[]> {
+  let streamUrl = "";
+  try {
+    const { stdout } = await execFileAsync(
+      "yt-dlp",
+      ["-f", "worst[ext=mp4]/worst[height<=480]/worst", "--get-url", url],
+      { timeout: 25_000, maxBuffer: 1024 * 1024 },
+    );
+    streamUrl = stdout.trim().split("\n")[0]?.trim() ?? "";
+  } catch {
+    return [];
+  }
+  if (!streamUrl || streamUrl.length < 10) return [];
+
+  const topicTimestamps = topics.map((t) => t.startMinute * 60).filter((s) => s >= 10);
+  const fixedSamples = [30, 90, 180, 300, 480, 720, 1020];
+  const allTimestamps = Array.from(new Set([...fixedSamples, ...topicTimestamps]))
+    .sort((a, b) => a - b)
+    .slice(0, 10);
+
+  const frames: VideoFrame[] = [];
+  await Promise.all(
+    allTimestamps.map(async (ts) => {
+      const dir = mkdtempSync(join(tmpdir(), "rag-frame-"));
+      try {
+        const framePath = join(dir, "frame.jpg");
+        await execFileAsync(
+          "ffmpeg",
+          [
+            "-ss", String(ts),
+            "-i", streamUrl,
+            "-frames:v", "1",
+            "-s", "640x360",
+            "-q:v", "4",
+            "-y",
+            framePath,
+          ],
+          { timeout: 20_000 },
+        );
+        const buffer = readFileSync(framePath);
+        const base64 = buffer.toString("base64");
+        const { description, contentType } = await analyzeFrameWithVision(base64, ts);
+        if (contentType !== "none" && description.length > 10) {
+          const topicId = topics.find((t, i) => {
+            const nextStart = (topics[i + 1]?.startMinute ?? 9999) * 60;
+            return t.startMinute * 60 <= ts && ts < nextStart;
+          })?.id;
+          frames.push({
+            id: `frame-${ts}`,
+            timestamp: ts,
+            imageDataUrl: `data:image/jpeg;base64,${base64}`,
+            analysis: description,
+            contentType,
+            topicId,
+          });
+        }
+      } catch {
+        // skip
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }),
+  );
+  return frames.sort((a, b) => a.timestamp - b.timestamp);
+}
+
 async function buildLesson(url: string, transcript: string, title: string, source: string): Promise<Lesson> {
   const structured = await buildTopicsWithLlm(transcript, title);
   const topics = structured.topics;
+  const videoFrames = await extractVideoFrames(url, topics).catch(() => [] as VideoFrame[]);
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + 7 * 24 * 60 * 60 * 1000);
   const isEducational = classifyEducational(transcript);
+  const frameNote = videoFrames.length > 0
+    ? `${videoFrames.length} video frames extracted and analyzed with vision AI`
+    : "Frame extraction unavailable for this video";
   return {
     id: lessonIdFor(url),
     youtubeUrl: url,
@@ -703,12 +840,14 @@ async function buildLesson(url: string, transcript: string, title: string, sourc
     topics,
     knowledgeGraph: structured.knowledgeGraph,
     recommendations: structured.recommendations,
+    frames: videoFrames,
     pipeline: [
       { name: "Data Acquisition", status: "complete", detail: "YouTube URL accepted and video ID extracted" },
       { name: "Audio/Text Processing", status: "complete", detail: source },
       { name: "Preprocessing", status: "complete", detail: "Transcript cleaned, normalized, and split into sentences" },
       { name: "Chunking", status: "complete", detail: `${topics.length} topic-level chunks created` },
-      { name: "LLM Structuring", status: "complete", detail: "LLM generated topics, summaries, diagrams, and graph only from transcript chunks" },
+      { name: "LLM Structuring", status: "complete", detail: "LLM generated topics, explanations, examples, tables, diagrams, and knowledge graph from transcript chunks" },
+      { name: "Multimodal Analysis", status: videoFrames.length > 0 ? "complete" : "skipped", detail: frameNote },
       { name: "RAG Retrieval", status: "complete", detail: `${transcriptChunks(transcript).length} transcript chunks indexed for lesson-specific retrieval` },
       { name: "Cache", status: "complete", detail: storageNote },
     ],
