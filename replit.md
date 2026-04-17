@@ -12,6 +12,7 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **TypeScript version**: 5.9
 - **API framework**: Express 5
 - **Database**: MySQL-compatible lesson cache for the video assistant, with runtime fallback when unavailable; PostgreSQL/Drizzle scaffold remains present for future built-in DB use
+- **AI**: Replit-managed OpenAI-compatible LLM access for transcript-grounded lesson structuring, RAG chat, and quiz generation
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
 - **API codegen**: Orval (from OpenAPI spec)
 - **Build**: esbuild (CJS bundle)
@@ -28,7 +29,8 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 
 - **Multimodal RAG Video Learning Assistant** lives in `artifacts/video-learning-assistant` and is served at `/`.
 - Backend learning routes live in `artifacts/api-server/src/routes/learning.ts` under `/api/lessons`.
-- The app processes a YouTube URL, attempts transcript retrieval, performs educational classification, topic segmentation, lightweight semantic retrieval, knowledge graph creation, quiz generation/evaluation, weak-concept detection, recommendations, caching status, and analytics.
+- The app processes a YouTube URL, retrieves actual captions/transcripts using caption extraction tooling and YouTube caption endpoints, performs educational classification, topic segmentation, LLM-grounded summaries/diagrams/knowledge graph, RAG chat using retrieved transcript chunks, LLM-generated quizzes from transcript evidence, weak-concept detection, recommendations, caching status, and analytics.
+- The backend must not fabricate sample video data. If no accessible transcript/captions can be retrieved, `/api/lessons/process` returns an error instead of creating a fake lesson.
 - Cached processed lessons are stored in a MySQL-compatible table when `MYSQL_URL`, a MySQL `DATABASE_URL`, or the uploaded Railway DB reference is available; otherwise the app explicitly reports runtime-cache fallback in the processing pipeline.
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

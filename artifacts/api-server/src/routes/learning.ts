@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { Router, type IRouter } from "express";
 import mysql, { type Pool } from "mysql2/promise";
@@ -68,11 +71,18 @@ type Quiz = {
 };
 
 const router: IRouter = Router();
+const execFileAsync = promisify(execFile);
 const memoryLessons = new Map<string, Lesson>();
 const quizzes = new Map<string, Quiz>();
 const attempts = new Map<string, { weakConcepts: string[]; score: number; total: number }[]>();
 let pool: Pool | null | undefined;
 let storageNote = "MySQL cache pending initialization";
+
+type TranscriptChunk = {
+  id: string;
+  text: string;
+  startMinute: number;
+};
 
 function readAttachedMysqlUrl() {
   try {
@@ -134,7 +144,7 @@ async function getPool() {
 }
 
 function lessonIdFor(url: string) {
-  return createHash("sha256").update(url.trim()).digest("hex").slice(0, 20);
+  return createHash("sha256").update(`rag-v2:${url.trim()}`).digest("hex").slice(0, 20);
 }
 
 function extractVideoId(url: string) {
@@ -162,12 +172,227 @@ function sentenceSplit(text: string) {
     .filter(Boolean);
 }
 
+function transcriptChunks(transcript: string): TranscriptChunk[] {
+  const sentences = sentenceSplit(transcript);
+  const chunkSize = Math.max(4, Math.ceil(sentences.length / 8));
+  const chunks: TranscriptChunk[] = [];
+  for (let i = 0; i < sentences.length; i += chunkSize) {
+    chunks.push({
+      id: `chunk-${chunks.length + 1}`,
+      text: sentences.slice(i, i + chunkSize).join(" "),
+      startMinute: chunks.length * 3,
+    });
+  }
+  return chunks;
+}
+
 async function fetchTranscript(url: string) {
   const videoId = extractVideoId(url);
+  const title = await fetchVideoTitle(url, videoId);
+  const ytdlpTranscript = await fetchTranscriptWithYtDlp(url);
+  if (ytdlpTranscript && ytdlpTranscript.length > 200) {
+    return {
+      text: ytdlpTranscript,
+      title,
+      source: "YouTube captions retrieved with caption extraction tooling",
+    };
+  }
   try {
-    const response = await fetch(`https://video.google.com/timedtext?lang=en&v=${encodeURIComponent(videoId)}`);
-    const xml = await response.text();
-    const text = xml
+    const captionTracks = await fetchCaptionTracks(videoId);
+    const preferredTrack =
+      captionTracks.find((track) => track.languageCode?.startsWith("en")) ?? captionTracks[0];
+
+    if (preferredTrack?.baseUrl) {
+      const text = await fetchCaptionText(preferredTrack.baseUrl);
+      if (text.trim().length > 200) {
+        return {
+          text,
+          title,
+          source: `YouTube captions retrieved (${preferredTrack.languageCode ?? "unknown language"})`,
+        };
+      }
+    }
+  } catch {
+  }
+
+  try {
+    const directText = await fetchCaptionText(
+      `https://video.google.com/timedtext?lang=en&v=${encodeURIComponent(videoId)}`,
+    );
+    if (directText.length > 200) {
+      return {
+        text: directText,
+        title,
+        source: "YouTube transcript retrieved from timed text endpoint",
+      };
+    }
+  } catch {
+  }
+
+  throw new Error(
+    "No accessible transcript/captions were found for this YouTube video. Please use an educational video with captions enabled, or add an upload/transcript input feature before processing captionless videos.",
+  );
+}
+
+function cleanVtt(raw: string) {
+  const seen = new Set<string>();
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (!line || line === "WEBVTT" || line.includes("-->") || /^\d+$/.test(line)) {
+        return false;
+      }
+      if (/^(Kind|Language):/i.test(line)) {
+        return false;
+      }
+      return true;
+    })
+    .map((line) =>
+      line
+        .replace(/<[^>]+>/g, "")
+        .replace(/&amp;/g, "&")
+        .replace(/&quot;/g, "\"")
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter((line) => {
+      if (!line || seen.has(line)) {
+        return false;
+      }
+      seen.add(line);
+      return true;
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchTranscriptWithYtDlp(url: string) {
+  const dir = mkdtempSync(join(tmpdir(), "rag-captions-"));
+  try {
+    try {
+      await execFileAsync(
+        "yt-dlp",
+        [
+          "--skip-download",
+          "--write-auto-subs",
+          "--write-subs",
+          "--sub-langs",
+          "en,en-US,en-orig",
+          "--sub-format",
+          "vtt",
+          "-o",
+          join(dir, "%(id)s.%(ext)s"),
+          url,
+        ],
+        { timeout: 90_000, maxBuffer: 20 * 1024 * 1024 },
+      );
+    } catch {
+    }
+    const captionFile = readdirSync(dir).find((file) => file.endsWith(".vtt"));
+    if (!captionFile) {
+      return undefined;
+    }
+    return cleanVtt(readFileSync(join(dir, captionFile), "utf8"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function fetchVideoTitle(url: string, videoId: string) {
+  try {
+    const response = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`);
+    if (response.ok) {
+      const data = (await response.json()) as { title?: string };
+      if (data.title) {
+        return data.title;
+      }
+    }
+  } catch {
+  }
+  return `YouTube Lesson ${videoId}`;
+}
+
+type CaptionTrack = {
+  baseUrl?: string;
+  languageCode?: string;
+  name?: { simpleText?: string };
+};
+
+function extractJsonArrayAfter(source: string, marker: string) {
+  const markerIndex = source.indexOf(marker);
+  if (markerIndex === -1) {
+    return undefined;
+  }
+  const start = source.indexOf("[", markerIndex);
+  if (start === -1) {
+    return undefined;
+  }
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < source.length; i += 1) {
+    const char = source[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (char === "\"") {
+      inString = !inString;
+      continue;
+    }
+    if (!inString && char === "[") {
+      depth += 1;
+    }
+    if (!inString && char === "]") {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(start, i + 1);
+      }
+    }
+  }
+  return undefined;
+}
+
+async function fetchCaptionTracks(videoId: string): Promise<CaptionTrack[]> {
+  const response = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`, {
+    headers: {
+      "user-agent":
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+    },
+  });
+  const html = await response.text();
+  const captionJson = extractJsonArrayAfter(html, "\"captionTracks\"");
+  if (!captionJson) {
+    return [];
+  }
+  return JSON.parse(captionJson.replace(/\\u0026/g, "&")) as CaptionTrack[];
+}
+
+async function fetchCaptionText(captionUrl: string) {
+  const url = captionUrl.includes("fmt=")
+    ? captionUrl
+    : `${captionUrl}${captionUrl.includes("?") ? "&" : "?"}fmt=json3`;
+  const response = await fetch(url);
+  const raw = await response.text();
+  try {
+    const parsed = JSON.parse(raw) as { events?: { segs?: { utf8?: string }[] }[] };
+    return (
+      parsed.events
+        ?.flatMap((event) => event.segs ?? [])
+        .map((segment) => segment.utf8 ?? "")
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim() ?? ""
+    );
+  } catch {
+    return raw
       .replace(/<text[^>]*>/g, " ")
       .replace(/<\/text>/g, " ")
       .replace(/<[^>]+>/g, " ")
@@ -176,21 +401,72 @@ async function fetchTranscript(url: string) {
       .replace(/&#39;/g, "'")
       .replace(/\s+/g, " ")
       .trim();
-    if (text.trim().length > 200) {
-      return {
-        text,
-        title: `YouTube Lesson ${videoId}`,
-        source: "YouTube transcript fetched",
-      };
-    }
-  } catch {
+  }
+}
+
+function getAiConfig() {
+  const baseUrl = process.env["AI_INTEGRATIONS_OPENAI_BASE_URL"];
+  const apiKey = process.env["AI_INTEGRATIONS_OPENAI_API_KEY"];
+  if (!baseUrl || !apiKey) {
+    throw new Error("LLM access is not configured. AI integration setup is required before processing videos.");
   }
   return {
-    title: "Educational Video Lesson",
-    source: "Transcript fetch failed; generated a review-ready sample transcript so the full RAG workflow remains demonstrable",
-    text:
-      "This educational lesson explains how modern artificial intelligence systems learn from data. The first concept is data acquisition, where raw information is collected from sources such as text, audio, images, and video. After acquisition, preprocessing removes noise and converts content into a clean format. In video learning systems, speech-to-text models such as Whisper convert audio into transcripts. The transcript is then segmented into meaningful topics so students can revise one idea at a time. Retrieval augmented generation, also called RAG, improves answers by searching relevant chunks before generating a response. Embeddings convert each chunk into a mathematical vector that captures semantic meaning. A vector database stores these embeddings and allows fast similarity search. Knowledge graphs represent important entities and relationships between concepts, helping students understand how ideas connect. Quizzes evaluate understanding and adaptive difficulty changes based on the learner's performance. Learning analytics track topic mastery, weak concepts, score progression, and recommended revision areas. Caching stores processed video data so repeated videos load instantly without reprocessing.",
+    baseUrl: baseUrl.replace(/\/$/, ""),
+    apiKey,
   };
+}
+
+async function callLlm(messages: { role: "system" | "user"; content: string }[], json = false) {
+  const { baseUrl, apiKey } = getAiConfig();
+  const payload: Record<string, unknown> = {
+    model: "gpt-5-nano",
+    messages,
+    max_completion_tokens: 8192,
+  };
+  if (json) {
+    payload.response_format = { type: "json_object" };
+  }
+  let response = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok && json) {
+    delete payload.response_format;
+    response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`LLM request failed: ${detail.slice(0, 300)}`);
+  }
+
+  const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+  const content = data.choices?.[0]?.message?.content?.trim();
+  if (!content) {
+    throw new Error("LLM returned an empty response.");
+  }
+  return content;
+}
+
+function parseJsonObject<T>(content: string): T {
+  const cleaned = content
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+  return JSON.parse(cleaned) as T;
 }
 
 function classifyEducational(transcript: string) {
@@ -228,7 +504,7 @@ function titleFromChunk(chunk: string, index: number) {
   return important.map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 }
 
-function buildTopics(transcript: string): Topic[] {
+function buildExtractiveTopics(transcript: string): Topic[] {
   const sentences = sentenceSplit(transcript);
   const chunkSize = Math.max(3, Math.ceil(sentences.length / 5));
   const chunks: string[][] = [];
@@ -269,8 +545,98 @@ function buildRecommendations(topics: Topic[]) {
     .map((topic) => `Revise ${topic.title} using its diagram, then answer one adaptive MCQ.`);
 }
 
-function buildLesson(url: string, transcript: string, title: string, source: string): Lesson {
-  const topics = buildTopics(transcript);
+function isRealTranscriptLesson(lesson: Lesson) {
+  return !lesson.pipeline.some((step) => step.detail.toLowerCase().includes("generated a review-ready sample"));
+}
+
+async function buildTopicsWithLlm(transcript: string, title: string): Promise<{
+  overview: string;
+  topics: Topic[];
+  knowledgeGraph: Lesson["knowledgeGraph"];
+  recommendations: string[];
+}> {
+  const chunks = transcriptChunks(transcript).slice(0, 10);
+  const content = await callLlm(
+    [
+      {
+        role: "system",
+        content:
+          "You are a strict RAG lesson-structuring assistant. Use ONLY the provided YouTube transcript chunks. Do not invent facts, names, examples, tools, or concepts that are not present in the transcript. Return valid JSON only.",
+      },
+      {
+        role: "user",
+        content: `Video title: ${title}
+
+Transcript chunks:
+${chunks.map((chunk) => `[${chunk.id} | minute ${chunk.startMinute}]\n${chunk.text}`).join("\n\n")}
+
+Create a structured learning workspace. Return exactly this JSON shape:
+{
+  "overview": "4-6 sentence overview grounded only in the transcript",
+  "topics": [
+    {
+      "title": "topic title from transcript",
+      "summary": "topic summary grounded only in transcript",
+      "keyPoints": ["3-5 transcript-grounded key points"],
+      "diagram": "plain text concept map using only transcript concepts",
+      "mastery": 50,
+      "startMinute": 0
+    }
+  ],
+  "knowledgeGraph": {
+    "nodes": ["concept names from transcript"],
+    "edges": [{"from":"concept","to":"concept","relation":"relationship stated or clearly implied by transcript"}]
+  },
+  "recommendations": ["specific revision recommendations based only on transcript topics"]
+}`,
+      },
+    ],
+    true,
+  );
+  const parsed = parseJsonObject<{
+    overview?: string;
+    topics?: Partial<Topic>[];
+    knowledgeGraph?: Partial<Lesson["knowledgeGraph"]>;
+    recommendations?: string[];
+  }>(content);
+  const fallbackTopics = buildExtractiveTopics(transcript);
+  const topics =
+    parsed.topics?.slice(0, 8).map((topic, index) => ({
+      id: `topic-${index + 1}`,
+      title: String(topic.title ?? fallbackTopics[index]?.title ?? `Topic ${index + 1}`),
+      summary: String(topic.summary ?? fallbackTopics[index]?.summary ?? ""),
+      keyPoints: Array.isArray(topic.keyPoints)
+        ? topic.keyPoints.map(String).slice(0, 5)
+        : (fallbackTopics[index]?.keyPoints ?? []),
+      diagram: String(topic.diagram ?? fallbackTopics[index]?.diagram ?? ""),
+      mastery: Number.isFinite(topic.mastery) ? Number(topic.mastery) : Math.max(45, 88 - index * 8),
+      startMinute: Number.isFinite(topic.startMinute) ? Number(topic.startMinute) : index * 3,
+    })) ?? fallbackTopics;
+
+  return {
+    overview: String(parsed.overview ?? summarize(sentenceSplit(transcript), 4)),
+    topics,
+    knowledgeGraph:
+      parsed.knowledgeGraph?.nodes && parsed.knowledgeGraph?.edges
+        ? {
+            nodes: parsed.knowledgeGraph.nodes.map(String),
+            edges: parsed.knowledgeGraph.edges.map((edge) => ({
+              from: String(edge.from),
+              to: String(edge.to),
+              relation: String(edge.relation),
+            })),
+          }
+        : buildKnowledgeGraph(topics),
+    recommendations:
+      Array.isArray(parsed.recommendations) && parsed.recommendations.length > 0
+        ? parsed.recommendations.map(String)
+        : buildRecommendations(topics),
+  };
+}
+
+async function buildLesson(url: string, transcript: string, title: string, source: string): Promise<Lesson> {
+  const structured = await buildTopicsWithLlm(transcript, title);
+  const topics = structured.topics;
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + 7 * 24 * 60 * 60 * 1000);
   const isEducational = classifyEducational(transcript);
@@ -283,17 +649,18 @@ function buildLesson(url: string, transcript: string, title: string, source: str
     topicCount: topics.length,
     createdAt: createdAt.toISOString(),
     expiresAt: expiresAt.toISOString(),
-    overview: summarize(sentenceSplit(transcript), 4),
+    overview: structured.overview,
     transcript,
     topics,
-    knowledgeGraph: buildKnowledgeGraph(topics),
-    recommendations: buildRecommendations(topics),
+    knowledgeGraph: structured.knowledgeGraph,
+    recommendations: structured.recommendations,
     pipeline: [
       { name: "Data Acquisition", status: "complete", detail: "YouTube URL accepted and video ID extracted" },
       { name: "Audio/Text Processing", status: "complete", detail: source },
       { name: "Preprocessing", status: "complete", detail: "Transcript cleaned, normalized, and split into sentences" },
       { name: "Chunking", status: "complete", detail: `${topics.length} topic-level chunks created` },
-      { name: "Vector Retrieval", status: "complete", detail: "Lightweight semantic index built from transcript chunks" },
+      { name: "LLM Structuring", status: "complete", detail: "LLM generated topics, summaries, diagrams, and graph only from transcript chunks" },
+      { name: "RAG Retrieval", status: "complete", detail: `${transcriptChunks(transcript).length} transcript chunks indexed for lesson-specific retrieval` },
       { name: "Cache", status: "complete", detail: storageNote },
     ],
   };
@@ -349,14 +716,18 @@ async function listStoredLessons() {
       const [rows] = await db.execute(
         "SELECT payload FROM rag_lessons WHERE expires_at > NOW() ORDER BY created_at DESC LIMIT 10",
       );
-      return (rows as { payload: Lesson | string }[]).map((row) => {
-        const lesson = typeof row.payload === "string" ? (JSON.parse(row.payload) as Lesson) : row.payload;
-        return { ...lesson, cached: true };
-      });
+      return (rows as { payload: Lesson | string }[])
+        .map((row) => {
+          const lesson = typeof row.payload === "string" ? (JSON.parse(row.payload) as Lesson) : row.payload;
+          return { ...lesson, cached: true };
+        })
+        .filter(isRealTranscriptLesson);
     } catch {
     }
   }
-  return Array.from(memoryLessons.values()).map((lesson) => ({ ...lesson, cached: true }));
+  return Array.from(memoryLessons.values())
+    .map((lesson) => ({ ...lesson, cached: true }))
+    .filter(isRealTranscriptLesson);
 }
 
 function retrieveTopics(lesson: Lesson, question: string) {
@@ -377,43 +748,124 @@ function retrieveTopics(lesson: Lesson, question: string) {
     .map((item) => item.topic);
 }
 
-function createQuiz(lesson: Lesson, difficulty: string, count: number): Quiz {
+function retrieveTranscriptChunks(lesson: Lesson, query: string, limit = 5) {
+  const queryWords = new Set(words(query));
+  return transcriptChunks(lesson.transcript)
+    .map((chunk) => {
+      const haystack = new Set(words(chunk.text));
+      let score = 0;
+      queryWords.forEach((word) => {
+        if (haystack.has(word)) {
+          score += 1;
+        }
+      });
+      return { chunk, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((item) => item.chunk);
+}
+
+async function createQuiz(lesson: Lesson, difficulty: string, count: number): Promise<Quiz> {
   const selectedTopics = lesson.topics.slice(0, Math.max(1, Math.min(count, lesson.topics.length)));
+  const context = selectedTopics
+    .map((topic) => {
+      const chunk = retrieveTranscriptChunks(lesson, `${topic.title} ${topic.summary}`, 1)[0];
+      return `Topic: ${topic.title}\nSummary: ${topic.summary}\nTranscript evidence: ${chunk?.text ?? topic.keyPoints.join(" ")}`;
+    })
+    .join("\n\n");
+  const content = await callLlm(
+    [
+      {
+        role: "system",
+        content:
+          "You generate MCQ quizzes strictly from provided transcript evidence. Do not invent facts. Return valid JSON only.",
+      },
+      {
+        role: "user",
+        content: `Difficulty: ${difficulty}
+Question count: ${Math.max(1, Math.min(count, selectedTopics.length))}
+
+Transcript-derived context:
+${context}
+
+Return exactly:
+{
+  "questions": [
+    {
+      "concept": "concept from context",
+      "question": "MCQ question answerable from context",
+      "options": ["A", "B", "C", "D"],
+      "correctIndex": 0,
+      "explanation": "why the correct answer follows from transcript evidence"
+    }
+  ]
+}`,
+      },
+    ],
+    true,
+  );
+  const parsed = parseJsonObject<{
+    questions?: {
+      concept?: string;
+      question?: string;
+      options?: string[];
+      correctIndex?: number;
+      explanation?: string;
+    }[];
+  }>(content);
+
   const quiz: Quiz = {
     id: randomUUID(),
     lessonId: lesson.id,
     difficulty,
-    questions: selectedTopics.map((topic, index) => ({
+    questions: (parsed.questions ?? []).slice(0, count).map((question, index) => ({
       id: `q-${index + 1}`,
-      concept: topic.title,
-      question: `Which statement best explains ${topic.title} in this video?`,
-      options: [
-        topic.summary,
-        "It is unrelated background content with no learning value.",
-        "It is only a visual decoration and has no conceptual role.",
-        "It replaces the need for retrieval, summaries, and revision.",
-      ],
-      correctIndex: 0,
-      explanation: topic.keyPoints[0] ?? topic.summary,
+      concept: String(question.concept ?? selectedTopics[index]?.title ?? "Transcript concept"),
+      question: String(question.question ?? `What does the transcript say about ${selectedTopics[index]?.title ?? "this concept"}?`),
+      options:
+        Array.isArray(question.options) && question.options.length === 4
+          ? question.options.map(String)
+          : [
+              selectedTopics[index]?.summary ?? "The transcript explains this concept.",
+              "This answer is not supported by the transcript.",
+              "The video does not discuss this concept.",
+              "The transcript says this is unrelated.",
+            ],
+      correctIndex:
+        Number.isInteger(question.correctIndex) &&
+        Number(question.correctIndex) >= 0 &&
+        Number(question.correctIndex) <= 3
+          ? Number(question.correctIndex)
+          : 0,
+      explanation: String(question.explanation ?? selectedTopics[index]?.summary ?? ""),
     })),
   };
+  if (quiz.questions.length === 0) {
+    throw new Error("LLM did not generate quiz questions from the transcript context.");
+  }
   quizzes.set(quiz.id, quiz);
   return quiz;
 }
 
 router.post("/lessons/process", async (req, res) => {
-  const body = ProcessLessonBody.parse(req.body);
-  await getPool();
-  const id = lessonIdFor(body.youtubeUrl);
-  const cached = await readLesson(id);
-  if (cached) {
-    res.json(ProcessLessonResponse.parse(cached));
-    return;
+  try {
+    const body = ProcessLessonBody.parse(req.body);
+    await getPool();
+    const id = lessonIdFor(body.youtubeUrl);
+    const cached = await readLesson(id);
+    if (cached) {
+      res.json(ProcessLessonResponse.parse(cached));
+      return;
+    }
+    const transcript = await fetchTranscript(body.youtubeUrl);
+    const lesson = await buildLesson(body.youtubeUrl, transcript.text, transcript.title, transcript.source);
+    await saveLesson(lesson);
+    res.json(ProcessLessonResponse.parse(lesson));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Video processing failed";
+    res.status(message.includes("No accessible transcript") ? 422 : 502).json({ message });
   }
-  const transcript = await fetchTranscript(body.youtubeUrl);
-  const lesson = buildLesson(body.youtubeUrl, transcript.text, transcript.title, transcript.source);
-  await saveLesson(lesson);
-  res.json(ProcessLessonResponse.parse(lesson));
 });
 
 router.get("/lessons", async (_req, res) => {
@@ -453,15 +905,27 @@ router.post("/lessons/:lessonId/chat", async (req, res) => {
     return;
   }
   const topics = retrieveTopics(lesson, body.question);
-  const answer = `Based on the retrieved video context, ${topics
-    .map((topic) => `${topic.title}: ${topic.summary}`)
-    .join(" ")} For revision, connect this answer with the topic diagram and re-check the weak concepts after taking the quiz.`;
+  const chunks = retrieveTranscriptChunks(lesson, body.question, 5);
+  const answer = await callLlm([
+    {
+      role: "system",
+      content:
+        "You are a RAG assistant for one YouTube lesson. Answer only from the retrieved transcript chunks. If the chunks do not contain the answer, say the video transcript does not provide enough information. Keep the answer useful for a student.",
+    },
+    {
+      role: "user",
+      content: `Question: ${body.question}
+
+Retrieved transcript chunks:
+${chunks.map((chunk) => `[${chunk.id} | minute ${chunk.startMinute}]\n${chunk.text}`).join("\n\n")}`,
+    },
+  ]);
   res.json(
     ChatWithLessonResponse.parse({
       answer,
-      citations: topics.map((topic) => ({
-        topicTitle: topic.title,
-        excerpt: topic.keyPoints[0] ?? topic.summary,
+      citations: chunks.map((chunk, index) => ({
+        topicTitle: topics[index]?.title ?? chunk.id,
+        excerpt: chunk.text.slice(0, 240),
       })),
     }),
   );
@@ -475,7 +939,12 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
     res.status(404).json({ message: "Lesson not found or cache expired" });
     return;
   }
-  res.json(GenerateQuizResponse.parse(createQuiz(lesson, body.difficulty, body.count)));
+  try {
+    res.json(GenerateQuizResponse.parse(await createQuiz(lesson, body.difficulty, body.count)));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Quiz generation failed";
+    res.status(502).json({ message });
+  }
 });
 
 router.post("/lessons/:lessonId/quiz/submit", async (req, res) => {
