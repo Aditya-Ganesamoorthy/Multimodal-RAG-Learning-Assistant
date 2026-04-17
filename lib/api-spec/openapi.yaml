@@ -234,7 +234,21 @@ components:
           type: string
         summary:
           type: string
+        explanation:
+          type: string
         keyPoints:
+          type: array
+          items:
+            type: string
+        examples:
+          type: array
+          items:
+            type: string
+        tables:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopicTable"
+        visualizations:
           type: array
           items:
             type: string
@@ -245,6 +259,22 @@ components:
         startMinute:
           type: integer
       required: [id, title, summary, keyPoints, diagram, mastery, startMinute]
+    TopicTable:
+      type: object
+      properties:
+        title:
+          type: string
+        headers:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+      required: [title, headers, rows]
     KnowledgeGraph:
       type: object
       properties:

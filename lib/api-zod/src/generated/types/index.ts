@@ -26,3 +26,4 @@ export * from "./quizResult";
 export * from "./quizSubmitRequest";
 export * from "./quizSubmitRequestAnswersItem";
 export * from "./topic";
+export * from "./topicTable";

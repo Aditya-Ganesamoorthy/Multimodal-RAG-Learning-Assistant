@@ -43,7 +43,19 @@ export const ProcessLessonResponse = zod
           id: zod.string(),
           title: zod.string(),
           summary: zod.string(),
+          explanation: zod.string().optional(),
           keyPoints: zod.array(zod.string()),
+          examples: zod.array(zod.string()).optional(),
+          tables: zod
+            .array(
+              zod.object({
+                title: zod.string(),
+                headers: zod.array(zod.string()),
+                rows: zod.array(zod.array(zod.string())),
+              }),
+            )
+            .optional(),
+          visualizations: zod.array(zod.string()).optional(),
           diagram: zod.string(),
           mastery: zod.number(),
           startMinute: zod.number(),
@@ -112,7 +124,19 @@ export const GetLessonResponse = zod
           id: zod.string(),
           title: zod.string(),
           summary: zod.string(),
+          explanation: zod.string().optional(),
           keyPoints: zod.array(zod.string()),
+          examples: zod.array(zod.string()).optional(),
+          tables: zod
+            .array(
+              zod.object({
+                title: zod.string(),
+                headers: zod.array(zod.string()),
+                rows: zod.array(zod.array(zod.string())),
+              }),
+            )
+            .optional(),
+          visualizations: zod.array(zod.string()).optional(),
           diagram: zod.string(),
           mastery: zod.number(),
           startMinute: zod.number(),

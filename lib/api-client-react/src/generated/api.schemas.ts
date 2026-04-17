@@ -25,11 +25,21 @@ export interface LessonSummary {
   expiresAt: string;
 }
 
+export interface TopicTable {
+  title: string;
+  headers: string[];
+  rows: string[][];
+}
+
 export interface Topic {
   id: string;
   title: string;
   summary: string;
+  explanation?: string;
   keyPoints: string[];
+  examples?: string[];
+  tables?: TopicTable[];
+  visualizations?: string[];
   diagram: string;
   mastery: number;
   startMinute: number;

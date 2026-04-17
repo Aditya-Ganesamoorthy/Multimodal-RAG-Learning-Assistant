@@ -5,12 +5,17 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { TopicTable } from "./topicTable";
 
 export interface Topic {
   id: string;
   title: string;
   summary: string;
+  explanation?: string;
   keyPoints: string[];
+  examples?: string[];
+  tables?: TopicTable[];
+  visualizations?: string[];
   diagram: string;
   mastery: number;
   startMinute: number;

@@ -26,11 +26,21 @@ import {
   SubmitQuizResponse,
 } from "@workspace/api-zod";
 
+type TopicTable = {
+  title: string;
+  headers: string[];
+  rows: string[][];
+};
+
 type Topic = {
   id: string;
   title: string;
   summary: string;
+  explanation: string;
   keyPoints: string[];
+  examples: string[];
+  tables: TopicTable[];
+  visualizations: string[];
   diagram: string;
   mastery: number;
   startMinute: number;
@@ -519,7 +529,11 @@ function buildExtractiveTopics(transcript: string): Topic[] {
       id: `topic-${index + 1}`,
       title,
       summary: summarize(chunk, 2),
+      explanation: chunk.join(" "),
       keyPoints,
+      examples: [],
+      tables: [],
+      visualizations: [],
       diagram: `${title}\n  -> ${keyPoints[0] ?? "Core idea"}\n  -> ${keyPoints[1] ?? "Supporting detail"}\n  -> ${keyPoints[2] ?? "Revision cue"}`,
       mastery: Math.max(45, 88 - index * 8),
       startMinute: index * 4,
@@ -570,14 +584,26 @@ async function buildTopicsWithLlm(transcript: string, title: string): Promise<{
 Transcript chunks:
 ${chunks.map((chunk) => `[${chunk.id} | minute ${chunk.startMinute}]\n${chunk.text}`).join("\n\n")}
 
-Create a structured learning workspace. Return exactly this JSON shape:
+Create a rich, detailed structured learning workspace. Return exactly this JSON shape:
 {
   "overview": "4-6 sentence overview grounded only in the transcript",
   "topics": [
     {
       "title": "topic title from transcript",
-      "summary": "topic summary grounded only in transcript",
-      "keyPoints": ["3-5 transcript-grounded key points"],
+      "summary": "2-3 sentence topic summary grounded only in transcript",
+      "explanation": "Detailed multi-paragraph explanation (5-10 sentences) of exactly what is taught in this topic section, written as clear educational prose that a student can read and understand. Cover the core ideas, how they work, and why they matter, using only transcript content.",
+      "keyPoints": ["4-6 specific transcript-grounded key points"],
+      "examples": ["concrete examples, analogies, or demonstrations mentioned in this section of the transcript"],
+      "tables": [
+        {
+          "title": "table title if a comparison, list, or structured data was presented",
+          "headers": ["Column 1", "Column 2"],
+          "rows": [["value", "value"]]
+        }
+      ],
+      "visualizations": [
+        "graph TD\\n  A[Concept] --> B[Sub-concept]\\n  B --> C[Detail]"
+      ],
       "diagram": "plain text concept map using only transcript concepts",
       "mastery": 50,
       "startMinute": 0
@@ -588,14 +614,21 @@ Create a structured learning workspace. Return exactly this JSON shape:
     "edges": [{"from":"concept","to":"concept","relation":"relationship stated or clearly implied by transcript"}]
   },
   "recommendations": ["specific revision recommendations based only on transcript topics"]
-}`,
+}
+
+Rules:
+- explanation must be educational prose covering the core concepts of the section (not a list).
+- examples must come directly from the transcript (real examples the speaker gave, not invented ones). Omit if none.
+- tables must only be included when the video actually presents structured/comparative data. Each table must have at least 2 columns and 2 data rows. Omit if none.
+- visualizations must be valid Mermaid diagram strings (graph TD, flowchart, sequenceDiagram, classDiagram etc.) that represent a concept, process, or relationship from that topic. Include 1-2 per topic where relevant. Omit if not applicable.
+- diagram is a plain text fallback concept map.`,
       },
     ],
     true,
   );
   const parsed = parseJsonObject<{
     overview?: string;
-    topics?: Partial<Topic>[];
+    topics?: Partial<Topic & { tables?: unknown[]; visualizations?: unknown[]; examples?: unknown[] }>[];
     knowledgeGraph?: Partial<Lesson["knowledgeGraph"]>;
     recommendations?: string[];
   }>(content);
@@ -605,13 +638,29 @@ Create a structured learning workspace. Return exactly this JSON shape:
       id: `topic-${index + 1}`,
       title: String(topic.title ?? fallbackTopics[index]?.title ?? `Topic ${index + 1}`),
       summary: String(topic.summary ?? fallbackTopics[index]?.summary ?? ""),
+      explanation: String(topic.explanation ?? ""),
       keyPoints: Array.isArray(topic.keyPoints)
-        ? topic.keyPoints.map(String).slice(0, 5)
+        ? topic.keyPoints.map(String).slice(0, 6)
         : (fallbackTopics[index]?.keyPoints ?? []),
+      examples: Array.isArray(topic.examples) ? topic.examples.map(String) : [],
+      tables: Array.isArray(topic.tables)
+        ? topic.tables.filter(
+            (t): t is { title: unknown; headers: unknown[]; rows: unknown[][] } =>
+              t !== null &&
+              typeof t === "object" &&
+              Array.isArray((t as Record<string, unknown>)["headers"]) &&
+              Array.isArray((t as Record<string, unknown>)["rows"]),
+          ).map((t) => ({
+            title: String((t as Record<string, unknown>)["title"] ?? ""),
+            headers: (t.headers as unknown[]).map(String),
+            rows: (t.rows as unknown[][]).map((row) => (Array.isArray(row) ? row.map(String) : [])),
+          }))
+        : [],
+      visualizations: Array.isArray(topic.visualizations) ? topic.visualizations.map(String) : [],
       diagram: String(topic.diagram ?? fallbackTopics[index]?.diagram ?? ""),
       mastery: Number.isFinite(topic.mastery) ? Number(topic.mastery) : Math.max(45, 88 - index * 8),
       startMinute: Number.isFinite(topic.startMinute) ? Number(topic.startMinute) : index * 3,
-    })) ?? fallbackTopics;
+    })) ?? fallbackTopics.map((t) => ({ ...t, explanation: t.summary, examples: [], tables: [], visualizations: [] }));
 
   return {
     overview: String(parsed.overview ?? summarize(sentenceSplit(transcript), 4)),

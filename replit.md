@@ -29,7 +29,8 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 
 - **Multimodal RAG Video Learning Assistant** lives in `artifacts/video-learning-assistant` and is served at `/`.
 - Backend learning routes live in `artifacts/api-server/src/routes/learning.ts` under `/api/lessons`.
-- The app processes a YouTube URL, retrieves actual captions/transcripts using caption extraction tooling and YouTube caption endpoints, performs educational classification, topic segmentation, LLM-grounded summaries/diagrams/knowledge graph, RAG chat using retrieved transcript chunks, LLM-generated quizzes from transcript evidence, weak-concept detection, recommendations, caching status, and analytics.
+- The app processes a YouTube URL, retrieves actual captions/transcripts using caption extraction tooling and YouTube caption endpoints, performs educational classification, topic segmentation, LLM-grounded rich explanations/examples/tables/Mermaid visualizations/diagrams/knowledge graph, RAG chat using retrieved transcript chunks, LLM-generated quizzes from transcript evidence, weak-concept detection, recommendations, caching status, and analytics.
+- Topics include: `explanation` (educational prose), `examples` (from video), `tables` (structured data), `visualizations` (Mermaid diagrams). Frontend uses the `mermaid` library to render diagram strings client-side.
 - The backend must not fabricate sample video data. If no accessible transcript/captions can be retrieved, `/api/lessons/process` returns an error instead of creating a fake lesson.
 - Cached processed lessons are stored in a MySQL-compatible table when `MYSQL_URL`, a MySQL `DATABASE_URL`, or the uploaded Railway DB reference is available; otherwise the app explicitly reports runtime-cache fallback in the processing pipeline.
 

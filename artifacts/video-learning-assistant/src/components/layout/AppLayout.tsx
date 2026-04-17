@@ -22,7 +22,7 @@ export function AppLayout({ children, lessons, selectedLessonId, onSelectLesson,
           <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground">
             <Brain className="w-5 h-5" />
           </div>
-          <span>Synapse</span>
+          <span>RAG L</span>
         </div>
 
         <div className="p-4">
