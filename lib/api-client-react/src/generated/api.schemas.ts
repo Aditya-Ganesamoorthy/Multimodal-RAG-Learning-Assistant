@@ -81,6 +81,10 @@ export type Lesson = LessonSummary & {
   frames?: VideoFrame[];
 };
 
+export interface RenameLessonBody {
+  title: string;
+}
+
 export interface ChatRequest {
   question: string;
 }
@@ -158,3 +162,11 @@ export interface LearningAnalytics {
   weakConcepts: string[];
   topicProgress: LearningAnalyticsTopicProgressItem[];
 }
+
+export type DeleteLesson200 = {
+  success: boolean;
+};
+
+export type RenameLesson200 = {
+  success: boolean;
+};

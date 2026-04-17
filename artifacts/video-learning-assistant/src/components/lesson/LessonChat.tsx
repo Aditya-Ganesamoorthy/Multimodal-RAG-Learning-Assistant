@@ -12,6 +12,59 @@ type Message = {
   citations?: ChatResponse["citations"];
 };
 
+function renderMarkdown(text: string): React.ReactNode[] {
+  const lines = text.split("\n");
+  const nodes: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (line.startsWith("### ")) {
+      nodes.push(<h3 key={i} className="font-semibold text-sm mt-3 mb-1 text-foreground">{inlineFormat(line.slice(4))}</h3>);
+    } else if (line.startsWith("## ")) {
+      nodes.push(<h2 key={i} className="font-bold text-sm mt-3 mb-1 text-foreground">{inlineFormat(line.slice(3))}</h2>);
+    } else if (line.startsWith("**") && line.endsWith("**") && line.length > 4) {
+      nodes.push(<p key={i} className="font-semibold text-sm">{inlineFormat(line)}</p>);
+    } else if (line.startsWith("- ") || line.startsWith("* ")) {
+      nodes.push(
+        <li key={i} className="text-sm leading-relaxed ml-3 list-disc list-inside">
+          {inlineFormat(line.slice(2))}
+        </li>
+      );
+    } else if (/^\d+\. /.test(line)) {
+      const content = line.replace(/^\d+\. /, "");
+      nodes.push(
+        <li key={i} className="text-sm leading-relaxed ml-3 list-decimal list-inside">
+          {inlineFormat(content)}
+        </li>
+      );
+    } else if (line.trim() === "") {
+      nodes.push(<div key={i} className="h-2" />);
+    } else {
+      nodes.push(<p key={i} className="text-sm leading-relaxed">{inlineFormat(line)}</p>);
+    }
+    i++;
+  }
+  return nodes;
+}
+
+function inlineFormat(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("*") && part.endsWith("*")) {
+      return <em key={i}>{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code key={i} className="bg-black/10 dark:bg-white/10 px-1 rounded text-xs font-mono">{part.slice(1, -1)}</code>;
+    }
+    return part;
+  });
+}
+
 export function LessonChat({ lessonId }: { lessonId: string }) {
   const [messages, setMessages] = useState<Message[]>([{
     role: "assistant",
@@ -73,7 +126,10 @@ export function LessonChat({ lessonId }: { lessonId: string }) {
                     ? "bg-primary text-primary-foreground rounded-tr-sm" 
                     : "bg-muted/50 text-foreground rounded-tl-sm border"
                 }`}>
-                  {msg.content}
+                  {msg.role === "assistant"
+                    ? <div className="space-y-0.5">{renderMarkdown(msg.content)}</div>
+                    : msg.content
+                  }
                 </div>
                 
                 {msg.citations && msg.citations.length > 0 && (

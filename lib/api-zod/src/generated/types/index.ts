@@ -9,6 +9,7 @@
 export * from "./chatRequest";
 export * from "./chatResponse";
 export * from "./citation";
+export * from "./deleteLesson200";
 export * from "./healthStatus";
 export * from "./knowledgeEdge";
 export * from "./knowledgeGraph";
@@ -25,6 +26,8 @@ export * from "./quizRequestDifficulty";
 export * from "./quizResult";
 export * from "./quizSubmitRequest";
 export * from "./quizSubmitRequestAnswersItem";
+export * from "./renameLesson200";
+export * from "./renameLessonBody";
 export * from "./topic";
 export * from "./topicTable";
 export * from "./videoFrame";

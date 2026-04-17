@@ -188,6 +188,32 @@ export const GetLessonResponse = zod
   );
 
 /**
+ * @summary Delete a cached lesson
+ */
+export const DeleteLessonParams = zod.object({
+  lessonId: zod.coerce.string(),
+});
+
+export const DeleteLessonResponse = zod.object({
+  success: zod.boolean(),
+});
+
+/**
+ * @summary Rename a cached lesson
+ */
+export const RenameLessonParams = zod.object({
+  lessonId: zod.coerce.string(),
+});
+
+export const RenameLessonBody = zod.object({
+  title: zod.string(),
+});
+
+export const RenameLessonResponse = zod.object({
+  success: zod.boolean(),
+});
+
+/**
  * @summary Ask a RAG question about the video
  */
 export const ChatWithLessonParams = zod.object({

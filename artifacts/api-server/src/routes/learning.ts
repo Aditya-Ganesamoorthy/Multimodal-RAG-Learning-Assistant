@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +11,8 @@ import {
   ChatWithLessonBody,
   ChatWithLessonParams,
   ChatWithLessonResponse,
+  DeleteLessonParams,
+  DeleteLessonResponse,
   GenerateQuizBody,
   GenerateQuizParams,
   GenerateQuizResponse,
@@ -21,6 +23,9 @@ import {
   ListLessonsResponse,
   ProcessLessonBody,
   ProcessLessonResponse,
+  RenameLessonBody,
+  RenameLessonParams,
+  RenameLessonResponse,
   SubmitQuizBody,
   SubmitQuizParams,
   SubmitQuizResponse,
@@ -97,6 +102,33 @@ const quizzes = new Map<string, Quiz>();
 const attempts = new Map<string, { weakConcepts: string[]; score: number; total: number }[]>();
 let pool: Pool | null | undefined;
 let storageNote = "MySQL cache pending initialization";
+
+const LESSONS_CACHE_FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "lessons-cache.json");
+
+function loadLessonsFromDisk() {
+  try {
+    if (!existsSync(LESSONS_CACHE_FILE)) return;
+    const data = JSON.parse(readFileSync(LESSONS_CACHE_FILE, "utf8")) as Record<string, Lesson>;
+    const now = new Date();
+    for (const [id, lesson] of Object.entries(data)) {
+      if (new Date(lesson.expiresAt) > now) {
+        memoryLessons.set(id, lesson);
+      }
+    }
+  } catch { }
+}
+
+function saveLessonsToDisk() {
+  try {
+    const data: Record<string, Lesson> = {};
+    for (const [id, lesson] of memoryLessons.entries()) {
+      data[id] = lesson;
+    }
+    writeFileSync(LESSONS_CACHE_FILE, JSON.stringify(data));
+  } catch { }
+}
+
+loadLessonsFromDisk();
 
 type TranscriptChunk = {
   id: string;
@@ -878,6 +910,7 @@ async function readLesson(id: string) {
 
 async function saveLesson(lesson: Lesson) {
   memoryLessons.set(lesson.id, lesson);
+  saveLessonsToDisk();
   const db = await getPool();
   if (!db) {
     return;
@@ -1084,6 +1117,44 @@ router.get("/lessons/:lessonId", async (req, res) => {
   res.json(GetLessonResponse.parse(lesson));
 });
 
+router.delete("/lessons/:lessonId", async (req, res) => {
+  const params = DeleteLessonParams.parse(req.params);
+  const lesson = memoryLessons.get(params.lessonId);
+  if (!lesson) {
+    res.status(404).json({ message: "Lesson not found" });
+    return;
+  }
+  memoryLessons.delete(params.lessonId);
+  saveLessonsToDisk();
+  const db = await getPool();
+  if (db) {
+    try {
+      await db.execute("DELETE FROM rag_lessons WHERE id = ?", [params.lessonId]);
+    } catch { }
+  }
+  res.json(DeleteLessonResponse.parse({ success: true }));
+});
+
+router.patch("/lessons/:lessonId", async (req, res) => {
+  const params = RenameLessonParams.parse(req.params);
+  const body = RenameLessonBody.parse(req.body);
+  const lesson = memoryLessons.get(params.lessonId);
+  if (!lesson) {
+    res.status(404).json({ message: "Lesson not found" });
+    return;
+  }
+  lesson.title = body.title;
+  memoryLessons.set(params.lessonId, lesson);
+  saveLessonsToDisk();
+  const db = await getPool();
+  if (db) {
+    try {
+      await db.execute("UPDATE rag_lessons SET title = ? WHERE id = ?", [body.title, params.lessonId]);
+    } catch { }
+  }
+  res.json(RenameLessonResponse.parse({ success: true }));
+});
+
 router.post("/lessons/:lessonId/chat", async (req, res) => {
   const params = ChatWithLessonParams.parse(req.params);
   const body = ChatWithLessonBody.parse(req.body);
@@ -1098,7 +1169,7 @@ router.post("/lessons/:lessonId/chat", async (req, res) => {
     {
       role: "system",
       content:
-        "You are a RAG assistant for one YouTube lesson. Answer only from the retrieved transcript chunks. If the chunks do not contain the answer, say the video transcript does not provide enough information. Keep the answer useful for a student.",
+        "You are a RAG assistant for one YouTube lesson. Answer only from the retrieved transcript chunks. Format your answers using Markdown with bullet points, bold for key terms, and subheadings where the answer covers multiple aspects. If the chunks do not contain the answer, say the video transcript does not provide enough information. Keep the answer useful for a student.",
     },
     {
       role: "user",

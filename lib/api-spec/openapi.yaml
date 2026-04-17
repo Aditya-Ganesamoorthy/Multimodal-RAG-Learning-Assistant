@@ -75,6 +75,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Lesson"
+    delete:
+      operationId: deleteLesson
+      tags: [learning]
+      summary: Delete a cached lesson
+      parameters:
+        - name: lessonId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                required: [success]
+    patch:
+      operationId: renameLesson
+      tags: [learning]
+      summary: Rename a cached lesson
+      parameters:
+        - name: lessonId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameLessonBody"
+      responses:
+        "200":
+          description: Renamed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                required: [success]
   /lessons/{lessonId}/chat:
     post:
       operationId: chatWithLesson
@@ -295,6 +343,12 @@ components:
             items:
               type: string
       required: [title, headers, rows]
+    RenameLessonBody:
+      type: object
+      properties:
+        title:
+          type: string
+      required: [title]
     KnowledgeGraph:
       type: object
       properties:

@@ -19,6 +19,7 @@ import type {
 import type {
   ChatRequest,
   ChatResponse,
+  DeleteLesson200,
   HealthStatus,
   LearningAnalytics,
   Lesson,
@@ -28,6 +29,8 @@ import type {
   QuizRequest,
   QuizResult,
   QuizSubmitRequest,
+  RenameLesson200,
+  RenameLessonBody,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -360,6 +363,177 @@ export function useGetLesson<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Delete a cached lesson
+ */
+export const getDeleteLessonUrl = (lessonId: string) => {
+  return `/api/lessons/${lessonId}`;
+};
+
+export const deleteLesson = async (
+  lessonId: string,
+  options?: RequestInit,
+): Promise<DeleteLesson200> => {
+  return customFetch<DeleteLesson200>(getDeleteLessonUrl(lessonId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteLessonMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteLesson>>,
+    TError,
+    { lessonId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteLesson>>,
+  TError,
+  { lessonId: string },
+  TContext
+> => {
+  const mutationKey = ["deleteLesson"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteLesson>>,
+    { lessonId: string }
+  > = (props) => {
+    const { lessonId } = props ?? {};
+
+    return deleteLesson(lessonId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteLessonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteLesson>>
+>;
+
+export type DeleteLessonMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete a cached lesson
+ */
+export const useDeleteLesson = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteLesson>>,
+    TError,
+    { lessonId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteLesson>>,
+  TError,
+  { lessonId: string },
+  TContext
+> => {
+  return useMutation(getDeleteLessonMutationOptions(options));
+};
+
+/**
+ * @summary Rename a cached lesson
+ */
+export const getRenameLessonUrl = (lessonId: string) => {
+  return `/api/lessons/${lessonId}`;
+};
+
+export const renameLesson = async (
+  lessonId: string,
+  renameLessonBody: RenameLessonBody,
+  options?: RequestInit,
+): Promise<RenameLesson200> => {
+  return customFetch<RenameLesson200>(getRenameLessonUrl(lessonId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(renameLessonBody),
+  });
+};
+
+export const getRenameLessonMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof renameLesson>>,
+    TError,
+    { lessonId: string; data: BodyType<RenameLessonBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof renameLesson>>,
+  TError,
+  { lessonId: string; data: BodyType<RenameLessonBody> },
+  TContext
+> => {
+  const mutationKey = ["renameLesson"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof renameLesson>>,
+    { lessonId: string; data: BodyType<RenameLessonBody> }
+  > = (props) => {
+    const { lessonId, data } = props ?? {};
+
+    return renameLesson(lessonId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RenameLessonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof renameLesson>>
+>;
+export type RenameLessonMutationBody = BodyType<RenameLessonBody>;
+export type RenameLessonMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Rename a cached lesson
+ */
+export const useRenameLesson = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof renameLesson>>,
+    TError,
+    { lessonId: string; data: BodyType<RenameLessonBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof renameLesson>>,
+  TError,
+  { lessonId: string; data: BodyType<RenameLessonBody> },
+  TContext
+> => {
+  return useMutation(getRenameLessonMutationOptions(options));
+};
 
 /**
  * @summary Ask a RAG question about the video
